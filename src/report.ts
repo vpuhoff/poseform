@@ -60,6 +60,22 @@ export function describeClashes(list: Clash[]) {
   return ['Пересечения:', ...real.map(c => `${c.part} → ${c.into} (у ${c.near}): внутри ${Math.round(c.share * 100)}%, глубина до ${c.depth.toFixed(1)} см, ${c.way ? `освободится, если сдвинуть: ${shift(c.way)} см` : 'простым сдвигом до 16 см не освободить'}`)].join('\n')
 }
 
+export interface Resolved { before: Clash[]; after: Clash[]; arms: { side: string; turned: number[]; changed: Record<string, number> }[] }
+export function describeResolved({ before, after, arms }: Resolved) {
+  if (!arms.length) return `Рукам двигаться не нужно. ${describeClashes(after)}`
+  const share = (list: Clash[], part: string) => Math.round(100 * Math.max(0, ...list.filter(c => c.part === part).map(c => c.share)))
+  return [...arms.map(({ side, turned, changed }) => Object.keys(changed).length
+    ? `${side}: кисть внутри ${share(before, `${side} кисть`)}% → ${share(after, `${side} кисть`)}%, предплечье ${share(before, `${side} предплечье`)}% → ${share(after, `${side} предплечье`)}%. Повернулись: плечо на ${turned[0].toFixed(0)}°, предплечье на ${turned[1].toFixed(0)}°, кисть на ${turned[2].toFixed(0)}°.\nРегуляторы: ${JSON.stringify(changed)}`
+    : `${side}: небольшой правкой освободить не удалось, рука оставлена как была.`), `Осталось. ${describeClashes(after)}`].join('\n')
+}
+
+export interface Refined { better: boolean; before: Record<string, number | null>; after: Record<string, number | null>; error: number[]; changed: Record<string, number>; clash: Clash[] }
+export function describeRefined({ better, before, after, changed, clash }: Refined) {
+  const n = (v: number | null | undefined) => v == null ? '—' : `${v.toFixed(1)}°`
+  if (!better) return `Заметно лучше не стало, поза не изменена. Ошибка сейчас: ${Object.entries(before).map(([k, v]) => `${k} ${n(v)}`).join(', ')}.`
+  return [`Средняя ошибка углов: ${Object.keys(before).map(k => `${k} ${n(before[k])} → ${n(after[k])}`).join(', ')}.`, `Регуляторы: ${JSON.stringify(changed)}`, describeClashes(clash)].join('\n')
+}
+
 export interface Evaluation {
   photos: { name: string; yaw: number; pitch: number; bones: Record<string, number>; joints: Record<string, { total: number; pose: number }>; angle: number | null; total: number | null; pose: number | null }[]
   proportions: Record<string, number>; missed: string[]

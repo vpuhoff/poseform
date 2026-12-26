@@ -98,6 +98,25 @@ Object.assign(window.__poseform, (() => {
   const joint = name => sub(B[name].pos, [0, ground, 0])
   const angleBetween = (a, b) => Math.acos(clamp(dot(unit(a), unit(b)), -1, 1)) / RAD
 
+  /** The controls of an arm and where its joints are. */
+  function armOf(side) {
+    const own = n => side + '_' + n, floor = ground, rest = (a, b) => unit(sub(B[own(b)].rest, B[own(a)].rest))
+    const ids = ['arm_lift', 'arm_forward', 'arm_roll', 'elbow_bend', 'elbow_twist', 'palm_bend', 'palm_side'].map(k => k.replace('_', `_${side}_`))
+    return { ids, limits: __poseform.limits(ids), start: ids.map(id => state[id]), set: v => ids.forEach((id, i) => { state[id] = v[i] }), pos: name => sub(B[own(name)].pos, [0, floor, 0]),
+      palmRest: mul(unit(cross(rest('Hand', 'Mid0'), rest('Pinky0', 'Index0'))), side === 'L' ? 1 : -1) }
+  }
+
+  /** A function that gives the distance to these parts, negative inside: from the nearest vertex along the way it faces. */
+  function clearanceFrom(centre, parts) {
+    // Only what is visible counts: a shirt under a jacket would let the hand slip between them.
+    const m = mesh(), near = [], shell = []
+    for (const [n, i] of m.vertices(parts).entries()) { const close = Math.hypot(...sub(at(i), centre)) < .3; if (close && n % 2 === 0) near.push(i); else if (!close && n % 3 === 0) shell.push(i) }
+    const hidden = new Set(inside(near, m.triangles(parts), i => add(at(i), mul(normalAt(i), .006))))
+    shell.push(...near.filter(i => !hidden.has(i)))
+    const shellAt = shell.map(at), shellNormal = shell.map(normalAt)
+    return p => { let best = 0, d = Infinity; for (let i = 0; i < shellAt.length; i++) { const q = shellAt[i], x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2], n = x * x + y * y + z * z; if (n < d) { d = n; best = i } } return dot(sub(p, shellAt[best]), shellNormal[best]) }
+  }
+
   /**
    * Finds the arm controls that bring the palm to a place. Only ordinary controls change, so the result can be edited further.
    * target: a name from PLACES or { bone, offset } in centimetres along the axes of the bone (to the model's left, up, forward).
@@ -117,21 +136,8 @@ Object.assign(window.__poseform, (() => {
       normal = normalAt(nearest(point, m.vertices(body)).i)
     }
 
-    const rest = (a, b) => unit(sub(B[own(b)].rest, B[own(a)].rest)), palmRest = mul(unit(cross(rest('Hand', 'Mid0'), rest('Pinky0', 'Index0'))), s)
-    // Only what is visible counts: a shirt under a jacket would let the hand slip between them.
-    const near = [], shell = []
-    for (const [n, i] of m.vertices(body).entries()) { const close = Math.hypot(...sub(at(i), point)) < .3; if (close && n % 2 === 0) near.push(i); else if (!close && n % 3 === 0) shell.push(i) }
-    const hidden = new Set(inside(near, m.triangles(body), i => add(at(i), mul(normalAt(i), .006))))
-    shell.push(...near.filter(i => !hidden.has(i)))
-    const shellAt = shell.map(at), shellNormal = shell.map(normalAt)
-    // Distance to the body, negative inside: from the nearest vertex along the way it faces.
-    const clearance = p => { let best = 0, d = Infinity; for (let i = 0; i < shellAt.length; i++) { const q = shellAt[i], x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2], n = x * x + y * y + z * z; if (n < d) { d = n; best = i } } return dot(sub(p, shellAt[best]), shellNormal[best]) }
-    const KEYS = ['arm_lift', 'arm_forward', 'arm_roll', 'elbow_bend', 'elbow_twist', 'palm_bend', 'palm_side'], ids = KEYS.map(k => k.replace('_', `_${side}_`))
-    const limits = ids.map(id => { const f = regions.flatMap(r => r.configs[side] ?? []).find(f => f.id === id); return [f.min, f.max] })
-    const start = ids.map(id => state[id]), floor = ground, wholeModel = model
-    const set = v => ids.forEach((id, i) => { state[id] = v[i] })
-    const pos = name => sub(B[own(name)].pos, [0, floor, 0])
-
+    const clearance = clearanceFrom(point, body)
+    const { ids, limits, start, set, pos, palmRest } = armOf(side), wholeModel = model
     function arm() {
       const hand = pos('Hand'), palmWay = rotate(B[own('Hand')].q, palmRest), middle = mix(hand, pos('Mid0'), .6)
       return { hand, palmWay, touch: add(middle, mul(palmWay, palm === 'out' ? -.013 : .013)) }
@@ -146,28 +152,9 @@ Object.assign(window.__poseform, (() => {
       v.forEach((x, i) => r.push((x - start[i]) * .02))
       return r
     }
-    const cost = r => r.reduce((a, x) => a + x * x, 0)
-
-    function descend(v) {
-      let r = residuals(v), c = cost(r), damping = 1
-      for (let step = 0; step < 45; step++) {
-        const J = v.map((x, i) => { const w = [...v], h = x + 1 > limits[i][1] ? -1 : 1; w[i] += h; const q = residuals(w); return q.map((y, k) => (y - r[k]) / h) })
-        const g = J.map(j => -j.reduce((a, x, k) => a + x * r[k], 0)), H = J.map(a => J.map(b => a.reduce((t, x, k) => t + x * b[k], 0)))
-        let better = false
-        for (let tries = 0; tries < 6 && !better; tries++) {
-          const d = __views.linear(H.map((row, i) => row.map((x, k) => i === k ? x * (1 + damping) + 1e-6 : x)), g.map(x => [x])).flat()
-          const w = v.map((x, i) => clamp(x + clamp(d[i], -25, 25), ...limits[i])), q = residuals(w), n = cost(q)
-          if (n < c - 1e-7) { better = c - n > 1e-4 * c; v = w; r = q; c = n; damping = Math.max(.01, damping / 4); break }
-          damping *= 5
-        }
-        if (!better) break
-      }
-      return { v: v.map(Math.round), c }
-    }
-
     /** solve() without the mesh moves only the bones, which is much faster. */
     const search = starts => {
-      try { model = []; return starts.map(descend).sort((a, b) => a.c - b.c) } finally { model = wholeModel; set(start); drawData = solve() }
+      try { model = []; return starts.map(v => __views.descend(v, limits, residuals)).sort((a, b) => a.c - b.c) } finally { model = wholeModel; set(start); drawData = solve() }
     }
     // The search knows the arm as a few points; the finished candidates are checked with the whole hand.
     const judge = list => list.map(t => {
@@ -188,5 +175,55 @@ Object.assign(window.__poseform, (() => {
     return { miss: Math.hypot(...sub(now.touch, add(point, mul(normal, .004)))) * CM, changed: Object.fromEntries(ids.map((id, i) => [id, judged[0].v[i]]).filter(([, v], i) => v !== start[i])), clash: intersections(side) }
   }
 
-  return { intersections, placeHand }
+  /** A touch of a fingertip is not worth moving an arm for. */
+  const matters = c => c.depth >= .7 && c.share > .03
+  const weight = list => list.filter(matters).reduce((a, c) => a + c.share * c.depth, 0)
+
+  /** Frees one arm with the smallest change found; leaves the state changed, without a step of history. */
+  function free(side) {
+    const before = intersections(side)
+    if (!before.some(matters)) return null
+    const { ids, limits, start, set, pos, palmRest } = armOf(side), wholeModel = model
+    const parts = b => body(b) || !b.startsWith(side + '_'), clearance = clearanceFrom(pos('Hand'), parts)
+    const look = () => { const hand = pos('Hand'), elbow = pos('Forearm'); return { hand, elbow, palmWay: rotate(B[side + '_Hand'].q, palmRest), bones: [sub(elbow, pos('UpperArm')), sub(hand, elbow), sub(pos('Mid0'), hand)].map(unit) } }
+    const old = look(), out = before.find(c => c.part.endsWith('кисть') && c.way)?.way, pull = out ? rotate(axis(Y, facing()), mul(out, 1 / CM)) : null
+    let spare = 0, goal = old.hand, hold = .35
+    const residuals = v => {
+      set(v); solve()
+      const now = look(), hand = now.hand, r = [...mul(sub(hand, goal), CM * hold), ...mul(sub(now.elbow, old.elbow), CM * .25), ...mul(sub(now.palmWay, old.palmWay), 3), ...mul(sub(now.bones[2], old.bones[2]), 3)]
+      for (const [p, room] of [[now.elbow, .05], [mix(now.elbow, hand, .5), .045], [hand, .025], ...['Mid0', 'Mid1', 'Mid2', 'Index2', 'Ring2', 'Pinky1', 'Pinky2', 'Thumb2'].map(n => [pos(n), .011])]) r.push(Math.max(0, room + spare - clearance(p)) * CM * .8)
+      r.push(Math.max(0, angleBetween(now.bones[0], now.bones[1]) - 140) * .3)
+      v.forEach((x, i) => r.push((x - start[i]) * .02))
+      return r
+    }
+    const tried = []
+    const attempt = () => {
+      let found
+      try { model = []; found = __views.descend(start, limits, residuals).v } finally { model = wholeModel }
+      set(found); drawData = solve()
+      const now = look(), turned = now.bones.map((b, i) => angleBetween(b, old.bones[i])), left = weight(intersections(side, false))
+      tried.push({ v: found, turned, left, change: Math.max(...turned) + (turned[0] + turned[1] + turned[2]) / 3 })
+      set(start); drawData = solve()
+      return left === 0
+    }
+    for (spare of [-.015, 0, .015, .03, .045]) if (attempt()) break
+    if (pull) for (const part of [.6, 1, 1.3]) { goal = add(old.hand, mul(pull, part)); hold = 1.2; spare = -.015; if (attempt()) break }
+    // Free is what matters first, then how little the arm moved.
+    const best = tried.sort((a, b) => (a.left > 0) - (b.left > 0) || (a.left ? a.left * 20 + a.change - b.left * 20 - b.change : a.change - b.change))[0]
+    if (best.left >= weight(before)) return { side, turned: [0, 0, 0], changed: {} }
+    set(best.v)
+    drawData = solve()
+    return { side, turned: best.turned, changed: Object.fromEntries(ids.map((id, i) => [id, best.v[i]]).filter(([, v], i) => v !== start[i])) }
+  }
+
+  function resolveIntersections(sides) {
+    const before = intersections(), saved = { ...state }
+    let arms
+    try { arms = sides.map(free).filter(Boolean) } finally { Object.assign(state, saved); drawData = solve() }
+    const changed = Object.assign({}, ...arms.map(a => a.changed))
+    if (Object.keys(changed).length) __poseform.apply(changed)
+    return { before, after: intersections(), arms }
+  }
+
+  return { intersections, placeHand, resolveIntersections }
 })())

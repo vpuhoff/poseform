@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { PoseformApp } from './app.ts'
 import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, type Value } from './controls.ts'
 import { installModel, MIME } from './model-files.ts'
-import { describeClashes, describeEffects, describeEvaluation, describePose, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type RawPhoto, type Skeleton } from './report.ts'
+import { describeClashes, describeEffects, describeEvaluation, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type RawPhoto, type Refined, type Resolved, type Skeleton } from './report.ts'
 import type { Page } from 'playwright'
 
 /** Names of the places in contact.js. */
@@ -16,8 +16,8 @@ const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'bel
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
 const server = new McpServer({ name: 'poseform', version: '0.1.0' }, {
   instructions: `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
-Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections.
-После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку.
+Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги.
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`,
@@ -352,6 +352,29 @@ server.registerTool('place_hand', {
 }, ({ side, target, palm }) => app.run(async page => {
   const r: { miss: number; changed: Record<string, number>; clash: Clash[] } = await page.evaluate(a => window.__poseform.placeHand(...a), [side, target, palm] as const)
   return text(`${r.miss < 3 ? 'Кисть на месте' : 'До места не дотянулась'}: промах ${r.miss.toFixed(1)} см.\nРегуляторы: ${json(r.changed)}\n${describeClashes(r.clash)}`)
+}))
+
+server.registerTool('resolve_intersections', {
+  title: 'Убрать пересечения рук',
+  description: 'Выводит кисти и предплечья из тела, одежды и другой руки, как можно меньше меняя позу: подбирает регуляторы и проверяет результат всей сеткой. Один шаг истории. Касания (до 3% части или 0,7 см) оставляет. Ноги не двигает.',
+  inputSchema: { side: z.enum(['L', 'R', 'both']).default('both') },
+  annotations: { destructiveHint: false, openWorldHint: false },
+}, ({ side }) => app.run(async page => {
+  const r: Resolved = await page.evaluate(s => window.__poseform.resolveIntersections(s), side === 'both' ? ['L', 'R'] : [side])
+  return text(describeResolved(r))
+}))
+
+server.registerTool('refine_to_reference', {
+  title: 'Довести по фото',
+  description: 'Подбирает регуляторы руки или ноги так, чтобы детектор видел модель как на фото последнего load_reference. Каждый шаг проверяется рендером; если лучше не стало, поза не меняется. Один шаг истории. Доводит направления костей; разворот ладони и пальцы не трогает. Точнее всего с несколькими ракурсами: по одному фото глубина остаётся догадкой.',
+  inputSchema: {
+    region: z.enum(['arm', 'forearm', 'leg', 'foot']).describe('arm — плечо и локоть, forearm — только предплечье, leg — вся нога со стопой, foot — только стопа'),
+    side: z.enum(['L', 'R', 'both']),
+  },
+  annotations: { destructiveHint: false, openWorldHint: true },
+}, ({ region, side }) => app.run(async page => {
+  const r: Refined = await page.evaluate(([a, s]) => window.__poseform.refine(a, s), [region, side === 'both' ? ['L', 'R'] : [side]] as const)
+  return text(describeRefined(r))
 }))
 
 server.registerTool('export', {

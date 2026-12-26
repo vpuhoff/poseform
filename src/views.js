@@ -197,5 +197,24 @@ window.__views = (() => {
       return { yaw: yaw > 180 ? yaw - 360 : yaw <= -180 ? yaw + 360 : yaw, pitch: Math.round(Math.asin(clamp(y, -1, 1)) * DEGREES), mismatch: Math.round(mismatch(v, target)) }
     }) }
   }
-  return { merge, linear }
+  /** Least squares over whole-degree controls within their limits, by Levenberg–Marquardt. */
+  function descend(v, limits, residuals) {
+    const cost = r => r.reduce((a, x) => a + x * x, 0)
+    let r = residuals(v), c = cost(r), damping = 1
+    for (let step = 0; step < 45; step++) {
+      const J = v.map((x, i) => { const w = [...v], h = x + 1 > limits[i][1] ? -1 : 1; w[i] += h; const q = residuals(w); return q.map((y, k) => (y - r[k]) / h) })
+      const g = J.map(j => -j.reduce((a, x, k) => a + x * r[k], 0)), H = J.map(a => J.map(b => a.reduce((t, x, k) => t + x * b[k], 0)))
+      let better = false
+      for (let tries = 0; tries < 6 && !better; tries++) {
+        const d = linear(H.map((row, i) => row.map((x, k) => i === k ? x * (1 + damping) + 1e-6 : x)), g.map(x => [x])).flat()
+        const w = v.map((x, i) => clamp(x + clamp(d[i], -25, 25), ...limits[i])), q = residuals(w), n = cost(q)
+        if (n < c - 1e-7) { better = c - n > 1e-4 * c; v = w; r = q; c = n; damping = Math.max(.01, damping / 4); break }
+        damping *= 5
+      }
+      if (!better) break
+    }
+    return { v: v.map(Math.round), c }
+  }
+
+  return { merge, linear, descend }
 })()

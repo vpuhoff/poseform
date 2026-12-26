@@ -133,6 +133,18 @@ test('check_intersections sees a hand inside the body', async () => {
   await ok('history', { action: 'undo' })
 })
 
+test('resolve_intersections frees the hand with a small change of one arm', async () => {
+  await ok('set_controls', { values: { body: 0, hands: 0, face: 0, arm_R_lift: -45 } })
+  const start = await state(), { text } = await ok('resolve_intersections')
+  assert.match(text, /^R: кисть внутри \d\d% → [0-3]%, предплечье \d\d% → [0-3]%/)
+  for (const m of text.matchAll(/ на (\d+)°/g)) assert.ok(Number(m[1]) <= 30, text)
+  const now = await state()
+  assert.ok(Object.keys({ ...now, ...start }).filter(k => now[k] !== start[k]).every(k => /^(arm|elbow|palm)_R_/.test(k)))
+  assert.match((await ok('resolve_intersections')).text, /^Рукам двигаться не нужно/); assert.deepEqual(await state(), now)
+  await ok('history', { action: 'undo' }); assert.deepEqual(await state(), start)
+  await ok('reset_controls', { include_general: true })
+})
+
 test('place_hand reaches, stays outside, changes one arm and is one step of history', async () => {
   const start = await state()
   for (const [side, target] of [['L', 'hip'], ['R', 'belly'], ['L', { bone: 'Spine2', offset: [0, 0, 25] }]] as const) {
@@ -150,7 +162,7 @@ test('place_hand reaches, stays outside, changes one arm and is one step of hist
 })
 
 test('comparing needs photos', async () => {
-  await fails('evaluate_reference', {}, /Сначала вызовите load_reference/); await fails('compare_reference', {}, /load_reference/)
+  await fails('evaluate_reference', {}, /Сначала вызовите load_reference/); await fails('compare_reference', {}, /load_reference/); await fails('refine_to_reference', { region: 'arm', side: 'L' }, /load_reference/)
   await fails('evaluate_reference', { yaws: [0] }, /вместе с path/)
 })
 

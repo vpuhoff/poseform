@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import { PoseformApp } from '../src/app.ts'
 import { connect } from './client.ts'
 import { png } from './dae.ts'
-import { describeEvaluation, photoPoints, weakJoints } from '../src/report.ts'
+import { describeEvaluation, describeRefined, photoPoints, weakJoints } from '../src/report.ts'
 
 // A pose in model axes (x to the person's left, y up, z forward), MediaPipe joint numbers.
 const BODY: Record<number, number[]> = {
@@ -116,6 +116,49 @@ test('evaluate and picture: an exact copy has no error, a moved arm is found, pr
   const worst = Object.entries(r.arm.photos[0].bones as Record<string, number>).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0]
   assert.equal(worst[0], 'L предплечье'); assert.ok(Math.abs(worst[1]) > 30)
   assert.match(describeEvaluation(r.arm), /L предплечье/)
+})
+
+test('refine finds the arm and the leg of the photos, and stops when it fits', async () => {
+  const r = await app.run(page => page.evaluate(async data => {
+    const w = window as any, api = w.__poseform, before = w.detector, ev = w.eval, yaws = [0, 90, 180], start = api.snapshot()
+    const { bones, sub, add, rotate, state }: any = ev('({ bones: () => B, sub, add, rotate, state })')
+    /** What an ideal detector would see: the skeleton of the model as it is now. */
+    const seen = (yaw: number, wide: number) => {
+      const B = bones(), a = yaw * Math.PI / 180, middle = B.Pelvis.pos, at: any = { 0: B.Head.pos }
+      for (const [s, k] of [['L', 0], ['R', 1]] as const) {
+        for (const [n, i] of [['UpperArm', 11], ['Forearm', 13], ['Hand', 15], ['Thigh', 23], ['Calf', 25], ['Foot', 27]] as const) at[i + k] = B[`${s}_${n}`].pos
+        at[31 + k] = add(B[s + '_Foot'].pos, rotate(B[s + '_Foot'].q, api.toeTip(s)))
+      }
+      const p = Array.from({ length: 33 }, (_, i) => { const [x, y, z] = at[i] ? sub(at[i], middle) : [0, 0, 0]; return { visible: at[i] ? 1 : 0, x: x * Math.cos(a) - z * Math.sin(a), y, z: x * Math.sin(a) + z * Math.cos(a) } })
+      return { landmarks: [p.map(q => ({ x: .5 + q.x / 3 * wide, y: .5 - q.y / 3, z: 0, visibility: q.visible }))], worldLandmarks: [p.map(q => ({ x: q.x, y: -q.y, z: -q.z }))] }
+    }
+    const use = (next: () => any) => { w.detector = async (which: string) => ({ detect: () => which === 'Pose' ? next() : { landmarks: [] } }) }
+    const angles = () => Object.fromEntries([['UpperArm', 'Forearm'], ['Forearm', 'Hand'], ['Thigh', 'Calf'], ['Calf', 'Foot']].map(([a, b]) => { const v = sub(bones()['L_' + b].pos, bones()['L_' + a].pos), n = Math.hypot(...v as number[]); return [a, v.map((x: number) => x / n)] }))
+    try {
+      api.apply({ ...api.defaults(), body: 0, hands: 0, face: 0 }); const plain = { ...state }
+      api.apply({ arm_L_forward: 25, elbow_L_bend: 40, thigh_L_lift: 20, knee_L_bend: 30, foot_L_turn: 25 })
+      const truth = angles(), photos = yaws.map(y => seen(y, 1))
+      let i = photos.length; use(() => photos[--i])
+      await api.reference(yaws.map((_, k) => ({ data, mime: 'image/png', name: k + '.png' })), false, yaws)
+      api.apply(plain)
+      let k = 0; use(() => seen(yaws[k++ % yaws.length], 4 / 3))
+      const arm = await api.refine('arm', ['L']); k = 0
+      const leg = await api.refine('leg', ['L']); k = 0
+      const got = angles(), turn = state.foot_L_turn, errors = arm.error
+      // A repeated call may still gain a little, then it must stop.
+      let again
+      for (let n = 0; n < 5; n++) { k = 0; again = await api.refine('arm', ['L']); if (!again.better) break; errors.push(again.error[1]) }
+      return { truth, got, turn, arm, leg, again, errors }
+    } finally { w.detector = before; api.apply(start.state, start.pose) }
+  }, png.toString('base64')))
+  assert.ok(r.arm.better && r.leg.better, JSON.stringify([r.arm.error, r.leg.error]))
+  for (const [k, v] of Object.entries(r.truth as Record<string, number[]>)) {
+    const off = Math.acos(Math.min(1, v.reduce((s, x, i) => s + x * r.got[k][i], 0))) * 180 / Math.PI
+    assert.ok(off < 8, `${k}: ${off}`) // the search prefers small changes, so it stops a little short
+  }
+  assert.ok(Math.abs(r.turn - 25) < 10, `${r.turn}`)
+  assert.ok(r.errors.every((e: number, i: number) => !i || e < r.errors[i - 1]), String(r.errors)); assert.equal(r.again.better, false); assert.deepEqual(r.again.changed, {})
+  assert.match(describeRefined(r.arm), /L плечо .* → /); assert.match(describeRefined(r.again), /поза не изменена/)
 })
 
 test('a joint hidden on one photo is taken from another', async () => {

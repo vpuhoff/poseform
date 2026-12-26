@@ -73,6 +73,110 @@ Object.assign(window.__poseform, (() => {
     return { pairs, missed, result: measure(pairs) }
   }
 
+  // ---------- Fitting a limb ----------
+  const LIMBS = {
+    arm: { keys: ['arm_lift', 'arm_forward', 'arm_roll', 'elbow_bend'], bones: ['плечо', 'предплечье'] }, forearm: { keys: ['arm_roll', 'elbow_bend'], bones: ['предплечье'] },
+    leg: { keys: ['thigh_lift', 'thigh_side', 'thigh_twist', 'knee_bend', 'foot_flex', 'foot_turn'], bones: ['бедро', 'голень', 'стопа'] }, foot: { keys: ['foot_flex', 'foot_turn'], bones: ['стопа'] },
+  }
+  /** The joints the detector looks for, taken from the skeleton. */
+  function skeletonJoints() {
+    const at = {}
+    for (const [s, k] of [['L', 0], ['R', 1]]) {
+      for (const [n, i] of [['UpperArm', 11], ['Forearm', 13], ['Hand', 15], ['Thigh', 23], ['Calf', 25], ['Foot', 27]]) at[i + k] = B[s + '_' + n].pos
+      at[31 + k] = add(at[27 + k], rotate(B[s + '_Foot'].q, __poseform.toeTip(s)))
+    }
+    return at
+  }
+  /** Bones of the limb in the picture of each camera, in units of the torso. */
+  function project(cameras, bones) {
+    const at = skeletonJoints(), hips = mix(at[23], at[24], .5), chest = mix(at[11], at[12], .5)
+    return cameras.map(({ right, up }) => {
+      const flat = v => [dot(v, right), -dot(v, up)], torso = Math.hypot(...flat(sub(chest, hips)))
+      return bones.map(([, from, to]) => mul(flat(sub(at[to], at[from])), 1 / torso))
+    })
+  }
+
+  /**
+   * Changes the controls of a limb so that the detector sees the model the way it sees the photos.
+   * The search works on the skeleton, corrected by how the detector's joints differ from it on the last render;
+   * a new render after every search says whether the model really got closer.
+   */
+  async function refine(region, sides) {
+    const photos = known(), limb = LIMBS[region], ids = sides.flatMap(s => limb.keys.map(k => k.replace('_', `_${s}_`)))
+    const bones = BONES.filter(([name, , , s]) => limb.bones.includes(name) && sides.includes(s)), limits = __poseform.limits(ids), saved = { ...state }, start = ids.map(id => state[id]), whole = model
+    const set = v => ids.forEach((id, i) => { state[id] = v[i] })
+    const cameras = photos.map(p => { const a = (p.view?.yaw ?? 0) / DEGREES, b = (p.view?.pitch ?? 0) / DEGREES; return { right: [Math.cos(a), 0, -Math.sin(a)], up: [-Math.sin(a) * Math.sin(b), Math.cos(b), -Math.cos(a) * Math.sin(b)] } })
+    const seenOn = photos.map(p => figure(p.landmarks, p.visibility, p.size))
+    const vector = (f, [, from, to]) => sub(f.at[to], f.at[from]), both = (f, [, from, to]) => f.seen[from] && f.seen[to]
+    if (!bones.some(b => seenOn.some(f => both(f, b)))) throw Error('Ни на одном фото эта часть тела не видна достаточно хорошо')
+    let ratio, scale
+    /**
+     * Difference between a bone on the model and on the photo, about 1 per radian: across the bone and along it.
+     * Length counts for less, perspective and other proportions change it. A foot seen from the front is short,
+     * so its direction is compared with its length in the picture, not with the full one.
+     */
+    function apart(seen, wanted, j) {
+      const length = Math.hypot(...wanted), way = mul(wanted, 1 / (length || 1)), d = sub(seen, wanted)
+      return [(way[0] * d[1] - way[1] * d[0]) / Math.max(length, .4 / scale[j]), dot(way, d) * scale[j] * (bones[j][0] === 'стопа' ? .4 : .8)]
+    }
+    /** Renders the current state, and compares what is seen with the photos. */
+    async function check(v) {
+      set(v); render()
+      const model = [], pairs = []
+      for (const [i, photo] of photos.entries()) { const f = (await look(photo)).figure; model.push(f); if (f) pairs.push({ photo, a: seenOn[i], b: f }) }
+      if (!pairs.length) throw Error('Распознавание не нашло модель ни на одном рендере')
+      const m = measure(pairs)
+      ratio ??= bones.map(([name]) => clamp(m.proportions[name] ?? 1, .8, 1.25))
+      if (!scale) { const at = skeletonJoints(), torso = Math.hypot(...sub(mix(at[11], at[12], .5), mix(at[23], at[24], .5))); scale = bones.map(([, a, b]) => torso / Math.hypot(...sub(at[b], at[a]))) }
+      const off = []
+      photos.forEach((_, i) => bones.forEach((b, j) => { if (model[i] && both(seenOn[i], b) && both(model[i], b)) off.push(Math.min(1, Math.hypot(...apart(vector(model[i], b), mul(vector(seenOn[i], b), ratio[j]), j)))) }))
+      const angles = {} // by photo: which joints are seen changes with the pose
+      pairs.forEach(({ photo }, i) => { angles[photos.indexOf(photo)] = m.photos[i].bones })
+      return { v, model, angles, error: off.length ? Math.sqrt(mean(off.map(x => x * x))) : Infinity }
+    }
+    for (const s of ['L', 'R']) __poseform.toeTip(s) // measured on the mesh, which the search takes away
+    let best, first
+    try {
+      best = first = await check(start)
+      let from = first
+      for (let round = 0; round < 3; round++) {
+        set(from.v); solve()
+        const base = project(cameras, bones), offset = base.map((list, i) => list.map((p, j) => from.model[i] && both(from.model[i], bones[j]) ? sub(vector(from.model[i], bones[j]), p) : [0, 0]))
+        let part = () => true
+        const residuals = v => {
+          set(v); solve()
+          const now = project(cameras, bones), r = v.map((x, i) => (x - start[i]) * (ids[i].startsWith('foot') ? .004 : .008)) // chosen on known poses: less lets the limbs follow the detector's noise
+          for (const [i, f] of seenOn.entries()) bones.forEach((b, j) => {
+            if (!both(f, b) || !part(b[0] === 'стопа')) return
+            const d = apart(add(now[i][j], offset[i][j]), mul(vector(f, b), ratio[j]), j), size = Math.hypot(...d)
+            r.push(...mul(d, size > .25 ? Math.sqrt(.25 / size) : 1)) // a joint the detector misplaced must not decide
+          })
+          return r
+        }
+        let found
+        try { model = []; found = from.v
+          // From the hip down: fitted all at once, the leg moves to please the foot, which the detector sees worst.
+          if (region === 'leg') for (const foot of [false, true]) {
+            const own = ids.flatMap((id, i) => id.startsWith('foot') === foot ? [i] : []), fill = w => { const v = [...found]; own.forEach((i, k) => { v[i] = w[k] }); return v }
+            part = isFoot => isFoot === foot
+            found = fill(__views.descend(own.map(i => found[i]), own.map(i => limits[i]), w => residuals(fill(w))).v)
+          }
+          else found = __views.descend(found, limits, residuals).v
+        } finally { model = whole }
+        if (found.every((x, i) => x === from.v[i])) break
+        const next = await check(found)
+        if (next.error < best.error) best = next
+        else if (next.error > from.error * 1.1) break
+        from = next
+      }
+    } finally { model = whole; Object.assign(state, saved); render() }
+    // The detector itself wavers: a smaller gain is not a gain.
+    const better = best.error < first.error * .92
+    if (better) __poseform.apply(Object.fromEntries(ids.map((id, i) => [id, best.v[i]])))
+    const over = (one, other) => Object.fromEntries(bones.map(b => [full(b), mean(Object.keys(one).flatMap(i => full(b) in one[i] && full(b) in (other[i] ?? {}) ? [Math.abs(one[i][full(b)])] : []))]))
+    return { better, before: over(first.angles, best.angles), after: over(best.angles, first.angles), error: [first.error, best.error], changed: better ? Object.fromEntries(ids.map((id, i) => [id, best.v[i]]).filter(([, v], i) => v !== start[i])) : {}, clash: __poseform.intersections() }
+  }
+
   async function evaluate() { const { result, missed } = await compared(); return { ...result, missed } }
 
   const LINES = [[11, 12, 24, 23, 11], [11, 13, 15], [12, 14, 16], [23, 25, 27, 31], [24, 26, 28, 32]]
@@ -119,5 +223,5 @@ Object.assign(window.__poseform, (() => {
     return { data: out.toDataURL('image/jpeg', .9).split(',')[1], width: out.width, height: out.height, result: { ...result, missed } }
   }
 
-  return { evaluate, picture }
+  return { evaluate, picture, refine }
 })())

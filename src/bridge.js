@@ -21,7 +21,8 @@ window.__poseform = (() => {
   /** From the ankle to the tip of the toes on the current model at rest. */
   let tips, tipsOf
   function toeTip(side) {
-    if (tipsOf !== model) { tips = {}; tipsOf = model }
+    // The searches in compare.js and contact.js empty the mesh for speed; the feet stay the same.
+    if (tipsOf !== model && model.length) { tips = {}; tipsOf = model }
     return tips[side] ??= (() => {
       const foot = [rig.indexOf(B[side + '_Foot']), rig.indexOf(B[side + '_Toe'])], ankle = B[side + '_Foot'].rest
       const points = model.filter(({ skin }) => skin.reduce((s, b, j) => j % 2 || !foot.includes(b) ? s : s + skin[j + 1], 0) > .6).map(p => p.v)
@@ -287,6 +288,8 @@ window.__poseform = (() => {
     } finally { solve() }
   }
 
-  return { photos: () => remembered, status, skeleton: skeletonNow, effects, controls, snapshot, apply, load, history, capture, exportGlb, exportJson, reference,
+  const limits = ids => ids.map(id => { const f = regions.flatMap(r => Object.values(r.configs).flat()).find(f => f.id === id); return [f.min, f.max] })
+
+  return { photos: () => remembered, limits, toeTip, status, skeleton: skeletonNow, effects, controls, snapshot, apply, load, history, capture, exportGlb, exportJson, reference,
     defaults: () => clone(defaults), regions: () => regions.map(r => ({ id: r.id, title: r.title, group: r.group, paired: r.paired })) }
 })()
