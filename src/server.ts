@@ -209,18 +209,18 @@ server.registerTool('load_model', {
   ].join('\n'))
 }))
 
-type Photo = { name: string; recognised: boolean; message: string; view?: { yaw: number; mismatch: number } | null }
+type Photo = { name: string; recognised: boolean; message: string; view?: { yaw: number; pitch: number; mismatch: number } | null }
 /** Degrees. Renders of one pose give 1–3, of different poses 3–6: two photos can hide a difference in the unknown depth. */
 const MISMATCH = 5
 function describePhoto({ name, recognised, message, view }: Photo) {
   if (!recognised) return `${name}: не использовано. ${message}`
   if (!view) return `${name}: плечи не видны, взята только мимика, если она лучше, чем на других фото.`
-  return `${name}: ракурс ${view.yaw}°, расхождение ${view.mismatch}°${view.mismatch >= MISMATCH ? ' — многовато: возможно, поза на фото разная или перепутаны стороны тела' : ''}`
+  return `${name}: ракурс ${view.yaw}°, наклон камеры ${view.pitch}°, расхождение ${view.mismatch}°${view.mismatch >= MISMATCH ? ' — многовато: возможно, поза на фото разная или перепутаны стороны тела' : ''}`
 }
 
 server.registerTool('load_reference', {
   title: 'Поза с фото',
-  description: 'Распознаёт позу, кисти и мимику человека на фото и переносит на модель. Несколько фото одной и той же позы с разных сторон объединяются: так точнее глубина и видны закрытые части тела. Модель повёрнута так, как на первом фото. Сверьте ракурсы в ответе с настоящими: малое расхождение не доказывает, что позы одинаковы. Фото остаются на компьютере, но модели MediaPipe скачиваются из интернета. Ручные правки сохраняются поверх новой позы.',
+  description: 'Распознаёт позу, кисти и мимику человека на фото и переносит на модель. Несколько фото одной и той же позы с разных сторон объединяются: так точнее глубина и видны закрытые части тела. Модель повёрнута так, как на первом фото, и стоит вертикально. Ракурс и наклон камеры подходят для yaw и pitch в render. Сверьте ракурсы в ответе с настоящими: малое расхождение не доказывает, что позы одинаковы. Фото остаются на компьютере, но модели MediaPipe скачиваются из интернета. Ручные правки сохраняются поверх новой позы.',
   inputSchema: {
     path: z.union([z.string(), z.array(z.string()).min(1).max(8)]).describe('JPG, PNG, WebP или AVIF: один путь или список до 8 ракурсов, первым — главный'),
     transfer: z.boolean().default(true).describe('false — только распознать'),

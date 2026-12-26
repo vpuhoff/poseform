@@ -11,9 +11,13 @@ const BODY: Record<number, number[]> = {
   25: [.14, -.38, .18], 26: [-.12, -.42, .02], 27: [.13, -.75, -.02], 28: [-.13, -.84, -.02], 31: [.15, -.8, .13], 32: [-.15, -.88, .13],
 }
 /** What the detector returns for a camera at this angle: the picture is exact, the depth is flattened. */
-function photo(yaw: number, flatten = .5, hidden: number[] = []) {
+function photo(yaw: number, flatten = .5, hidden: number[] = [], pitch = 0) {
   const c = Math.cos(yaw * Math.PI / 180), s = Math.sin(yaw * Math.PI / 180)
-  const seen = Object.fromEntries(Object.entries(BODY).map(([i, [x, y, z]]) => [i, [x * c - z * s, y, x * s + z * c]]))
+  const cp = Math.cos(pitch * Math.PI / 180), sp = Math.sin(pitch * Math.PI / 180)
+  const seen = Object.fromEntries(Object.entries(BODY).map(([i, [x, y, z]]) => {
+    const side = x * c - z * s, depth = x * s + z * c
+    return [i, [side, y * cp - depth * sp, y * sp + depth * cp]]
+  }))
   return {
     landmarks: [Array.from({ length: 33 }, (_, i) => ({ x: .5 + (seen[i]?.[0] ?? 0) / 3, y: .5 - (seen[i]?.[1] ?? 0) / 3, z: 0, visibility: seen[i] && !hidden.includes(i) ? 1 : 0 }))],
     worldLandmarks: [Array.from({ length: 33 }, (_, i) => ({ x: seen[i]?.[0] ?? 0, y: -(seen[i]?.[1] ?? 0), z: -(seen[i]?.[2] ?? 0) * flatten }))],
@@ -53,6 +57,24 @@ test('several photos restore the depth one photo loses, in the frame of the firs
   const angles = many.result.photos.map((p: any) => p.view.yaw)
   ;[0, 80, -50].forEach((yaw, i) => assert.ok(Math.abs(angles[i] - yaw) < 10, `${angles}`))
   assert.ok(many.changed && many.undone) // one step of history
+})
+
+test('the merged pose stands upright even if the first photo is taken from above', async () => {
+  const { result, pose } = await recognise([photo(0, .5, [], 20), photo(85), photo(-60)])
+  assert.ok(error(pose.world) < 8, `${error(pose.world)}`)
+  assert.ok(Math.abs(result.photos[0].view.pitch - 20) < 8, `${result.photos[0].view.pitch}`)
+})
+
+test('a flat foot on the photo is a flat foot on the model', async () => {
+  const angle = await app.run(page => page.evaluate(() => {
+    const w = window as any, P = w.__poseform, bone = (0, eval)('n => B[n].q')
+    // From the ankle to the tip of the toes a flat foot goes about 22° down.
+    const world = Array.from({ length: 33 }, () => [0, 0, 0]); world[31] = [0, .075, -.185]
+    P.apply({ sex: 1 }, { points: { 27: [.5, .5, 0], 31: [.5, .575, 0] }, world, aspect: 1 })
+    const q = bone('L_Foot'); P.history(-1, 1)
+    return 2 * Math.acos(Math.min(1, Math.abs(q[3]))) * 180 / Math.PI
+  }))
+  assert.ok(angle < 5, `${angle}`)
 })
 
 test('a joint hidden on one photo is taken from another', async () => {

@@ -18,9 +18,37 @@ window.__poseform = (() => {
     return list.map(c => ({ ...c, value: state[c.id], default: defaults[c.id] }))
   }
 
+  /** From the ankle to the tip of the toes on the current model at rest. */
+  let tips, tipsOf
+  function toeTip(side) {
+    if (tipsOf !== model) { tips = {}; tipsOf = model }
+    return tips[side] ??= (() => {
+      const foot = [rig.indexOf(B[side + '_Foot']), rig.indexOf(B[side + '_Toe'])], ankle = B[side + '_Foot'].rest
+      const points = model.filter(({ skin }) => skin.reduce((s, b, j) => j % 2 || !foot.includes(b) ? s : s + skin[j + 1], 0) > .6).map(p => p.v)
+      const front = Math.max(...points.map(p => p[2])), end = points.filter(p => p[2] > front - .015)
+      const tip = end.length ? mul(end.reduce(add), 1 / end.length) : B[side + '_Toe'].rest
+      return tip[2] - ankle[2] > .05 ? sub(tip, ankle) : sub(B[side + '_Toe'].rest, ankle)
+    })()
+  }
+
+  // The detector marks the tip of the toes, but the solver points the joint at their base there, which is
+  // much lower: the toes ended up raised by about 20°. The built-in example has directions of its own.
+  function aimFeet(rot) {
+    const { points, world, aspect, sample } = pose ?? {}
+    if (!points || sample) return
+    for (const side of ['L', 'R']) {
+      const [a, b] = (side === 'L') !== state.mirror ? [27, 31] : [28, 32]
+      if (!points[a] || !points[b]) continue
+      const flat = unit([(points[b][0] - points[a][0]) * (aspect || 2 / 3), points[a][1] - points[b][1], 0])
+      const depth = world?.[a] && world[b] ? clamp(-unit(sub(world[b], world[a]))[2], -.98, .98) : 0, across = Math.sqrt(1 - depth * depth)
+      rot[side + '_Foot'] = blend(I, align(toeTip(side), [flat[0] * across * (state.mirror ? -1 : 1), flat[1] * across, depth]), state.body / 100)
+    }
+  }
+
   // pose.bones holds finished absolute rotations from a file; they replace what the solver derived from the photo points.
   const solverAdjust = localAdjust
   localAdjust = function (rot, moves) {
+    aimFeet(rot)
     if (pose?.bones) for (const b of rig) {
       const name = state.mirror ? b.name.replace(/(^|_)([LR])_/, (_, a, s) => a + (s === 'L' ? 'R_' : 'L_')) : b.name
       const q = pose.bones[name]

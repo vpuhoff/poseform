@@ -4,7 +4,7 @@
 // A photo shows directions across the frame well and depth badly. So every bone seen on a photo is
 // a measurement that is trusted across the frame and hardly at all along the camera axis, and the
 // joints are the least-squares fit of all the measurements. The cameras need no calibration: their
-// angles are found from the pose itself. The result is in the frame of the first photo.
+// angles are found from the pose itself. The result stands upright and faces the way it does on the first photo.
 window.__views = (() => {
   // MediaPipe joints. Includes every pair the app's solver reads.
   const BONES = [[11, 12], [23, 24], [23, 11], [24, 12], [23, 12], [24, 11], [0, 11], [0, 12], [11, 13], [12, 14], [13, 15], [14, 16],
@@ -56,6 +56,24 @@ window.__views = (() => {
       const top = Math.max(...n.flat().map(Math.abs)); n = n.map(r => r.map(v => v / top))
     }
     return unit(n.reduce((best, r) => Math.hypot(...r) > Math.hypot(...best) ? r : best))
+  }
+
+  /**
+   * Which way is up. The bones alone cannot tell: the merged pose and all the cameras can lean together, and the
+   * poorly seen depth of the first photo makes them lean. But photos are rarely tilted sideways, so up is the
+   * direction across the horizontal axes of all the cameras. If they all look along one line, that leaves the
+   * answer open; then a weak preference for level cameras decides.
+   */
+  function upright(views) {
+    const LEVEL = .03, axes = views.flatMap(({ q }) => [[rotate(q, X), 1], [rotate(q, Z), LEVEL]]), total = axes.reduce((s, [, w]) => s + w, 0)
+    let n = [0, 1, 2].map(r => [0, 1, 2].map(c => (r === c ? 1 : 0) - axes.reduce((s, [a, w]) => s + w * a[r] * a[c], 0) / total))
+    // Repeated squaring leaves the axis that is least like the given ones.
+    for (let step = 0; step < 16; step++) {
+      n = n.map(r => [0, 1, 2].map(c => r.reduce((s, v, m) => s + v * n[m][c], 0)))
+      const top = Math.max(...n.flat().map(Math.abs)); n = n.map(r => r.map(v => v / top))
+    }
+    const up = unit(n.reduce((a, r) => Math.hypot(...r) > Math.hypot(...a) ? r : a))
+    return align(dot(up, rotate(views[0].q, Y)) < 0 ? mul(up, -1) : up, Y)
   }
 
   /** One Gauss–Newton step: improves the camera angle, again trusting depth less. */
@@ -129,6 +147,8 @@ window.__views = (() => {
       target = vectors(found = joints(used))
       for (const view of used.slice(1)) refine(view, target)
     }
+    const level = upright(used)
+    for (const view of used) view.q = turn(level, view.q)
     target = vectors(found = joints(used))
 
     const pose = { points: {}, world: Array.from({ length: 33 }, () => [0, 0, 0]), aspect: 1 }
@@ -157,8 +177,8 @@ window.__views = (() => {
     if (head) pose.head = turnHead(head.data.head, head.q)
     return { pose, views: all.map(v => {
       if (!used.includes(v)) return null
-      const [x, , z] = rotate(v.q, Z)
-      return { yaw: Math.round(Math.atan2(x, z) * DEGREES), mismatch: Math.round(mismatch(v, target)) }
+      const [x, y, z] = rotate(v.q, Z), [x0, , z0] = rotate(used[0].q, Z), yaw = Math.round((Math.atan2(x, z) - Math.atan2(x0, z0)) * DEGREES)
+      return { yaw: yaw > 180 ? yaw - 360 : yaw <= -180 ? yaw + 360 : yaw, pitch: Math.round(Math.asin(clamp(y, -1, 1)) * DEGREES), mismatch: Math.round(mismatch(v, target)) }
     }) }
   }
   return { merge }
