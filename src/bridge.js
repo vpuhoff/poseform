@@ -66,8 +66,9 @@ window.__poseform = (() => {
       const rest = sub(b.rest, par.rest) // rest of the model on screen
       let extra = sub(local, rest)
       if (state.mirror) extra = [-extra[0], extra[1], extra[2]]
-      if (Math.hypot(...extra) < .001) continue
-      moves[b.name] = add(moves[b.name] || [0, 0, 0], mul(extra, amount))
+      // The file positions already hold the finished face. Photo expression wrote its own shifts into moves.
+      if (Math.hypot(...extra) < .001) delete moves[b.name]
+      else moves[b.name] = mul(extra, amount)
     }
   }
   localAdjust = function (rot, moves) {

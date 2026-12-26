@@ -264,6 +264,29 @@ test('custom model: button and drag-and-drop in the window', async () => {
   } finally { await app.close() }
 })
 
+test('load_state keeps brow and mouth shifts when a photo pose is taken from its bones', async () => {
+  const before = join(dir, 'before-red-dress.json'), saved = join(dir, 'red-dress-again.json'), again = join(dir, 'red-dress-third.json')
+  const pose = join(process.cwd(), 'poses', 'red-dress.json')
+  const file = JSON.parse(await readFile(pose, 'utf8'))
+  await ok('get_state', { path: before })
+  assert.match((await ok('load_state', { path: pose })).text, /готовых поворотов/)
+  await ok('get_state', { path: saved })
+  const close = (want: any[], got: any[], label: string) => {
+    for (const name of ['L_InBrow', 'R_InBrow', 'L_Mouth', 'R_Mouth', 'UpLip']) {
+      const a = want.find((b: any) => b.name === name), b = got.find((b: any) => b.name === name)
+      const parent = want[a.parent].name
+      const local = (bones: any[], bone: any) => bone.position.map((v: number, i: number) => v - bones.find((p: any) => p.name === parent).position[i])
+      const err = Math.hypot(...local(want, a).map((v: number, i: number) => v - local(got, b)[i]))
+      assert.ok(err < .001, `${label} ${name} ${err}`)
+    }
+  }
+  close(file.bones, JSON.parse(await readFile(saved, 'utf8')).bones, 'load')
+  await ok('load_state', { path: saved })
+  await ok('get_state', { path: again })
+  close(file.bones, JSON.parse(await readFile(again, 'utf8')).bones, 'reload')
+  await ok('load_state', { path: before })
+})
+
 test('load_state trusts the bones of a file whose own points give another pose', async () => {
   const a = join(dir, 'own.json'), b = join(dir, 'foreign.json'), c = join(dir, 'again.json')
   const bonesOf = async (f: string) => JSON.parse(await readFile(f, 'utf8')).bones
