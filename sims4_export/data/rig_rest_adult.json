@@ -1,0 +1,5120 @@
+{
+ "note": "rest_local — относительно родителя, в той же системе, что значения каналов клипа. rest_world_game — в осях игры (X влево от сима, Y вверх, Z вперёд), как position в Poseform: W_game = C^-1 · W_blender, C: (x, y, z)_игра -> (x, -z, y)_Blender.",
+ "bones": [
+  {
+   "name": "b__ROOT__",
+   "fnv32": "0xFEAE6981",
+   "parent": null,
+   "rest_local": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0,
+     -0.001,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -1e-07,
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "b__ROOT_bind__",
+   "fnv32": "0x57884BB9",
+   "parent": "b__ROOT__",
+   "rest_local": {
+    "translation": [
+     -0.0,
+     1.0122,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.5,
+     0.5,
+     0.5
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.0112,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__Spine0__",
+   "fnv32": "0x6FA96266",
+   "parent": "b__ROOT_bind__",
+   "rest_local": {
+    "translation": [
+     0.117,
+     0.0,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.1281999,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__Spine1__",
+   "fnv32": "0xAFAC05CF",
+   "parent": "b__Spine0__",
+   "rest_local": {
+    "translation": [
+     0.162001,
+     0.0,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.2902009,
+     -1e-07
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__Spine2__",
+   "fnv32": "0x6FAF7238",
+   "parent": "b__Spine1__",
+   "rest_local": {
+    "translation": [
+     0.159539,
+     -0.0,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.1136281,
+     0.9935234
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.4497399,
+     -1e-07
+    ],
+    "rotation_xyzw": [
+     0.4399476,
+     0.5535757,
+     0.4399477,
+     0.5535758
+    ]
+   }
+  },
+  {
+   "name": "b__Neck__",
+   "fnv32": "0xBC81D5B8",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     0.160033,
+     -5.9e-06,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.3341937,
+     0.9425044
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.6056391,
+     -0.0361387
+    ],
+    "rotation_xyzw": [
+     0.5996541,
+     0.3747199,
+     0.5996541,
+     0.3747199
+    ]
+   }
+  },
+  {
+   "name": "b__Head__",
+   "fnv32": "0x0F97B21B",
+   "parent": "b__Neck__",
+   "rest_local": {
+    "translation": [
+     0.0749998,
+     2.6e-06,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.224934,
+     0.9743741
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.6730486,
+     -0.0032609
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_Glasses__",
+   "fnv32": "0x25C964B1",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.0703811,
+     0.1130139,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.7434297,
+     0.109753
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__L_Cheek__",
+   "fnv32": "0xAC76272C",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.0162811,
+     0.095035,
+     0.038517
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0385168,
+     1.6893296,
+     0.0917741
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__L_Squint__",
+   "fnv32": "0x4B49EF66",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.0406101,
+     0.095488,
+     0.041035
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0410348,
+     1.7136587,
+     0.0922271
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_L_EyeArea__",
+   "fnv32": "0x3D5DDED8",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.071067,
+     0.0742459,
+     0.036
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0359998,
+     1.7441156,
+     0.070985
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__L_InBrow__",
+   "fnv32": "0x4091788D",
+   "parent": "b__CAS_L_EyeArea__",
+   "rest_local": {
+    "translation": [
+     0.0163551,
+     0.029237,
+     -0.025002
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0109978,
+     1.7604706,
+     0.100222
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__L_MidBrow__",
+   "fnv32": "0x8CF53682",
+   "parent": "b__CAS_L_EyeArea__",
+   "rest_local": {
+    "translation": [
+     0.0230511,
+     0.024236,
+     -0.002383
+    ],
+    "rotation_xyzw": [
+     1e-07,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0336168,
+     1.7671666,
+     0.095221
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000001,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__L_OutBrow__",
+   "fnv32": "0x3975AC70",
+   "parent": "b__CAS_L_EyeArea__",
+   "rest_local": {
+    "translation": [
+     0.017869,
+     0.011316,
+     0.018617
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0546168,
+     1.7619846,
+     0.082301
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_L_EyeScale__",
+   "fnv32": "0x522A964F",
+   "parent": "b__CAS_L_EyeArea__",
+   "rest_local": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     1e-07,
+     -0.0,
+     -3e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0359998,
+     1.7441156,
+     0.070985
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__L_LoLid__",
+   "fnv32": "0xF7374DFC",
+   "parent": "b__CAS_L_EyeScale__",
+   "rest_local": {
+    "translation": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0359998,
+     1.7441156,
+     0.070985
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__L_UpLid__",
+   "fnv32": "0x30DAC3D0",
+   "parent": "b__CAS_L_EyeScale__",
+   "rest_local": {
+    "translation": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0359998,
+     1.7441156,
+     0.070985
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__L_Eye__",
+   "fnv32": "0xB380559D",
+   "parent": "b__CAS_L_EyeScale__",
+   "rest_local": {
+    "translation": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0359998,
+     1.7441156,
+     0.070985
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__R_Cheek__",
+   "fnv32": "0xBAC008FE",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.0162781,
+     0.095035,
+     -0.038517
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -9e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0385172,
+     1.6893266,
+     0.0917741
+    ],
+    "rotation_xyzw": [
+     0.4999997,
+     0.5000004,
+     0.4999998,
+     0.5000003
+    ]
+   }
+  },
+  {
+   "name": "b__R_Squint__",
+   "fnv32": "0x92CCDF9C",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.0406081,
+     0.095488,
+     -0.041035
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0410352,
+     1.7136567,
+     0.092227
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_R_EyeArea__",
+   "fnv32": "0x403A4E5A",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.0710681,
+     0.0742459,
+     -0.036
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0360002,
+     1.7441167,
+     0.070985
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__R_InBrow__",
+   "fnv32": "0x2BA49877",
+   "parent": "b__CAS_R_EyeArea__",
+   "rest_local": {
+    "translation": [
+     0.0163501,
+     0.029238,
+     0.025002
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0109982,
+     1.7604667,
+     0.100223
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__R_MidBrow__",
+   "fnv32": "0xA68A9484",
+   "parent": "b__CAS_R_EyeArea__",
+   "rest_local": {
+    "translation": [
+     0.02305,
+     0.024236,
+     0.002383
+    ],
+    "rotation_xyzw": [
+     1e-07,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0336172,
+     1.7671666,
+     0.095221
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000001,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__R_OutBrow__",
+   "fnv32": "0x6D6E50EE",
+   "parent": "b__CAS_R_EyeArea__",
+   "rest_local": {
+    "translation": [
+     0.01787,
+     0.011316,
+     -0.018617
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0546172,
+     1.7619866,
+     0.082301
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_R_EyeScale__",
+   "fnv32": "0x578B8621",
+   "parent": "b__CAS_R_EyeArea__",
+   "rest_local": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     1e-07,
+     -0.0,
+     -3e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0360002,
+     1.7441167,
+     0.070985
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__R_LoLid__",
+   "fnv32": "0xF7E68E32",
+   "parent": "b__CAS_R_EyeScale__",
+   "rest_local": {
+    "translation": [
+     0.0,
+     -0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0360002,
+     1.7441167,
+     0.070985
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__R_UpLid__",
+   "fnv32": "0x60F4354A",
+   "parent": "b__CAS_R_EyeScale__",
+   "rest_local": {
+    "translation": [
+     0.0,
+     -0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0360002,
+     1.7441167,
+     0.070985
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__R_Eye__",
+   "fnv32": "0xE9CD7DB7",
+   "parent": "b__CAS_R_EyeScale__",
+   "rest_local": {
+    "translation": [
+     0.0,
+     -0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0360002,
+     1.7441167,
+     0.070985
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_NoseArea__",
+   "fnv32": "0xB70DEAA9",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.0206152,
+     0.112908,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.6936637,
+     0.1096471
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_NoseTip__",
+   "fnv32": "0xAA73A61D",
+   "parent": "b__CAS_NoseArea__",
+   "rest_local": {
+    "translation": [
+     0.012063,
+     0.011351,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     -5e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.7057267,
+     0.1209981
+    ],
+    "rotation_xyzw": [
+     0.4999999,
+     0.5000001,
+     0.4999999,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_NoseBridge__",
+   "fnv32": "0xF2A1BBED",
+   "parent": "b__CAS_NoseArea__",
+   "rest_local": {
+    "translation": [
+     0.04005,
+     -0.011193,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.7337137,
+     0.0984541
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_L_Nostril__",
+   "fnv32": "0x3D8B1181",
+   "parent": "b__CAS_NoseArea__",
+   "rest_local": {
+    "translation": [
+     0.011342,
+     -4.5e-05,
+     0.013151
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0131508,
+     1.7050058,
+     0.1096021
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_R_Nostril__",
+   "fnv32": "0xD64E049F",
+   "parent": "b__CAS_NoseArea__",
+   "rest_local": {
+    "translation": [
+     0.011347,
+     -4.6e-05,
+     -0.013151
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -5e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0131512,
+     1.7050108,
+     0.1096011
+    ],
+    "rotation_xyzw": [
+     0.4999999,
+     0.5000001,
+     0.4999999,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_UpperMouthArea__",
+   "fnv32": "0x577DB279",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     -0.0020059,
+     0.046997,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -2e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.6710427,
+     0.0437361
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5000001,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_Mouth__",
+   "fnv32": "0xB3ED2207",
+   "parent": "b__CAS_UpperMouthArea__",
+   "rest_local": {
+    "translation": [
+     0.0032901,
+     0.045148,
+     0.027548
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0275478,
+     1.6743327,
+     0.0888841
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5000001,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_UpLip__",
+   "fnv32": "0x70F93D3C",
+   "parent": "b__CAS_UpperMouthArea__",
+   "rest_local": {
+    "translation": [
+     0.007192,
+     0.059325,
+     0.014293
+    ],
+    "rotation_xyzw": [
+     5e-07,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0142928,
+     1.6782347,
+     0.1030611
+    ],
+    "rotation_xyzw": [
+     0.5000002,
+     0.5000002,
+     0.4999998,
+     0.4999998
+    ]
+   }
+  },
+  {
+   "name": "b__R_Mouth__",
+   "fnv32": "0x098100C5",
+   "parent": "b__CAS_UpperMouthArea__",
+   "rest_local": {
+    "translation": [
+     0.003294,
+     0.045148,
+     -0.027548
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -1e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0275482,
+     1.6743367,
+     0.0888841
+    ],
+    "rotation_xyzw": [
+     0.4999999,
+     0.5000001,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_UpLip__",
+   "fnv32": "0x20D74E1E",
+   "parent": "b__CAS_UpperMouthArea__",
+   "rest_local": {
+    "translation": [
+     0.0071911,
+     0.059325,
+     -0.014293
+    ],
+    "rotation_xyzw": [
+     5e-07,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0142932,
+     1.6782337,
+     0.1030611
+    ],
+    "rotation_xyzw": [
+     0.5000002,
+     0.5000002,
+     0.4999998,
+     0.4999998
+    ]
+   }
+  },
+  {
+   "name": "b__UpLip__",
+   "fnv32": "0xF6DFCA81",
+   "parent": "b__CAS_UpperMouthArea__",
+   "rest_local": {
+    "translation": [
+     0.00929,
+     0.065148,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.6803327,
+     0.1088841
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5000001,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__mouth_slot",
+   "fnv32": "0x1716D67F",
+   "parent": "b__CAS_UpperMouthArea__",
+   "rest_local": {
+    "translation": [
+     0.0028,
+     0.06335,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.6738427,
+     0.1070861
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5000001,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__Jaw__",
+   "fnv32": "0x405EC0BD",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.035442,
+     0.016123,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     -0.1195284,
+     -0.9928308,
+     -0.0,
+     1e-07
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.7084906,
+     0.0128621
+    ],
+    "rotation_xyzw": [
+     0.4366515,
+     -0.5561794,
+     -0.4366513,
+     0.5561795
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_LowerMouthArea__",
+   "fnv32": "0x38A0E90C",
+   "parent": "b__Jaw__",
+   "rest_local": {
+    "translation": [
+     0.043706,
+     0.0211039,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.119528,
+     0.9928309,
+     0.0,
+     1e-07
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.6710423,
+     0.0437362
+    ],
+    "rotation_xyzw": [
+     0.4999999,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__LoLip__",
+   "fnv32": "0xA0FCA895",
+   "parent": "b__CAS_LowerMouthArea__",
+   "rest_local": {
+    "translation": [
+     -0.005569,
+     0.061118,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.6654733,
+     0.1048542
+    ],
+    "rotation_xyzw": [
+     0.4999999,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_LoLip__",
+   "fnv32": "0xB71A6690",
+   "parent": "b__CAS_LowerMouthArea__",
+   "rest_local": {
+    "translation": [
+     -0.003286,
+     0.05837,
+     0.010987
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     1e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0109868,
+     1.6677563,
+     0.1021062
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_LoLip__",
+   "fnv32": "0xB817C626",
+   "parent": "b__CAS_LowerMouthArea__",
+   "rest_local": {
+    "translation": [
+     -0.003285,
+     0.05837,
+     -0.010987
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     1e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0109872,
+     1.6677574,
+     0.1021062
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_JawComp__",
+   "fnv32": "0x052927BA",
+   "parent": "b__Jaw__",
+   "rest_local": {
+    "translation": [
+     0.046325,
+     -2.2e-06,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.119528,
+     0.9928309,
+     0.0,
+     1e-07
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.6634887,
+     0.0238548
+    ],
+    "rotation_xyzw": [
+     0.4999999,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_Chin__",
+   "fnv32": "0xCCACA277",
+   "parent": "b__CAS_JawComp__",
+   "rest_local": {
+    "translation": [
+     -0.019106,
+     0.068623,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -2e-07,
+     1.6443827,
+     0.0924778
+    ],
+    "rotation_xyzw": [
+     0.4999999,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_Earring_slot",
+   "fnv32": "0xE21C1965",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.048079,
+     -0.00391,
+     0.082266
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0822659,
+     1.7211276,
+     -0.0071709
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__R_Earring_slot",
+   "fnv32": "0xD4DAE48F",
+   "parent": "b__Head__",
+   "rest_local": {
+    "translation": [
+     0.048079,
+     -0.00391,
+     -0.082266
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0822662,
+     1.7211276,
+     -0.007171
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     0.4999999,
+     0.5000002,
+     0.4999999
+    ]
+   }
+  },
+  {
+   "name": "b__Neck_slot",
+   "fnv32": "0xE34CB479",
+   "parent": "b__Neck__",
+   "rest_local": {
+    "translation": [
+     -0.0111523,
+     0.0650466,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     1.9e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.5671029,
+     0.0174373
+    ],
+    "rotation_xyzw": [
+     0.5996547,
+     0.3747187,
+     0.5996549,
+     0.3747188
+    ]
+   }
+  },
+  {
+   "name": "b__backNeck_slot",
+   "fnv32": "0xC0FF7EDA",
+   "parent": "b__Neck__",
+   "rest_local": {
+    "translation": [
+     -0.0134592,
+     -0.0266404,
+     0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     -5e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.6052195,
+     -0.0659831
+    ],
+    "rotation_xyzw": [
+     0.5996539,
+     0.3747202,
+     0.599654,
+     0.3747202
+    ]
+   }
+  },
+  {
+   "name": "b__L_chestTarget_slot",
+   "fnv32": "0xCA6D6D7F",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     0.0217925,
+     0.0692732,
+     0.0543
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0542999,
+     1.4866105,
+     0.0625639
+    ],
+    "rotation_xyzw": [
+     0.4399476,
+     0.5535757,
+     0.4399477,
+     0.5535758
+    ]
+   }
+  },
+  {
+   "name": "b__L_shoulderbladeTarget_slot",
+   "fnv32": "0x53E2D95C",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     0.0406165,
+     -0.0937515,
+     0.0813
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0812999,
+     1.46814,
+     -0.1005012
+    ],
+    "rotation_xyzw": [
+     0.4399476,
+     0.5535757,
+     0.4399477,
+     0.5535758
+    ]
+   }
+  },
+  {
+   "name": "b__R_chestTarget_slot",
+   "fnv32": "0x1986AD99",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     0.0217925,
+     0.0692732,
+     -0.0543
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0543001,
+     1.4866105,
+     0.0625639
+    ],
+    "rotation_xyzw": [
+     0.4399476,
+     0.5535757,
+     0.4399477,
+     0.5535758
+    ]
+   }
+  },
+  {
+   "name": "b__R_shoulderbladeTarget_slot",
+   "fnv32": "0x25805E96",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     0.0406165,
+     -0.0937515,
+     -0.0813
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0813001,
+     1.46814,
+     -0.1005012
+    ],
+    "rotation_xyzw": [
+     0.4399476,
+     0.5535757,
+     0.4399477,
+     0.5535758
+    ]
+   }
+  },
+  {
+   "name": "b__R_Clavicle__",
+   "fnv32": "0x646EA315",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     0.0750228,
+     -0.0037128,
+     -0.02
+    ],
+    "rotation_xyzw": [
+     -0.0803465,
+     0.7025272,
+     0.0803465,
+     0.7025272
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0200001,
+     1.5219872,
+     -0.0205559
+    ],
+    "rotation_xyzw": [
+     1e-07,
+     -0.7071075,
+     -0.707106,
+     0.0
+    ]
+   }
+  },
+  {
+   "name": "b__R_ShoulderTarget_slot",
+   "fnv32": "0x6D158FB0",
+   "parent": "b__R_Clavicle__",
+   "rest_local": {
+    "translation": [
+     0.107,
+     -0.0207599,
+     0.0459901
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.1270001,
+     1.5679772,
+     -0.041316
+    ],
+    "rotation_xyzw": [
+     1e-07,
+     -0.7071075,
+     -0.707106,
+     0.0
+    ]
+   }
+  },
+  {
+   "name": "b__R_UpperArm__",
+   "fnv32": "0xA92B596E",
+   "parent": "b__R_Clavicle__",
+   "rest_local": {
+    "translation": [
+     0.140001,
+     0.0,
+     1e-07
+    ],
+    "rotation_xyzw": [
+     -0.0079842,
+     0.3817756,
+     -0.0239273,
+     0.9239108
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.1600011,
+     1.5219872,
+     -0.020556
+    ],
+    "rotation_xyzw": [
+     0.2868751,
+     -0.6476586,
+     -0.6589485,
+     0.2530372
+    ]
+   }
+  },
+  {
+   "name": "b__R_Forearm__",
+   "fnv32": "0xF0143B40",
+   "parent": "b__R_UpperArm__",
+   "rest_local": {
+    "translation": [
+     0.321,
+     2e-07,
+     2e-07
+    ],
+    "rotation_xyzw": [
+     7.3e-06,
+     2.2e-06,
+     0.0535421,
+     0.9985656
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.3870605,
+     1.2956594,
+     -0.0367048
+    ],
+    "rotation_xyzw": [
+     0.25179,
+     -0.6620938,
+     -0.6444498,
+     0.2879551
+    ]
+   }
+  },
+  {
+   "name": "b__R_ForearmTwist__",
+   "fnv32": "0x86BA0AB9",
+   "parent": "b__R_Forearm__",
+   "rest_local": {
+    "translation": [
+     0.1412348,
+     1e-07,
+     2e-07
+    ],
+    "rotation_xyzw": [
+     0.0002272,
+     -0.0,
+     1.49e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.4869655,
+     1.1961508,
+     -0.0286861
+    ],
+    "rotation_xyzw": [
+     0.2518455,
+     -0.662244,
+     -0.644295,
+     0.2879074
+    ]
+   }
+  },
+  {
+   "name": "b__R_Bracelet_slot",
+   "fnv32": "0xA4F523AD",
+   "parent": "b__R_ForearmTwist__",
+   "rest_local": {
+    "translation": [
+     0.1227499,
+     -3.1e-06,
+     0.01914
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     3.7e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.5873049,
+     1.1232235,
+     -0.0217928
+    ],
+    "rotation_xyzw": [
+     0.2518431,
+     -0.6622449,
+     -0.644294,
+     0.2879098
+    ]
+   }
+  },
+  {
+   "name": "b__R_Hand__",
+   "fnv32": "0xCEB0355B",
+   "parent": "b__R_Forearm__",
+   "rest_local": {
+    "translation": [
+     0.2872279,
+     3e-07,
+     4.2e-06
+    ],
+    "rotation_xyzw": [
+     -0.7067944,
+     -3.61e-05,
+     -6e-06,
+     0.707419
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.590239,
+     1.0932924,
+     -0.0203973
+    ],
+    "rotation_xyzw": [
+     -0.0254233,
+     -0.0128932,
+     -0.9238712,
+     0.3816409
+    ]
+   }
+  },
+  {
+   "name": "b__R_Stigmata",
+   "fnv32": "0x588567FC",
+   "parent": "b__R_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0415602,
+     0.0168202,
+     0.0092687
+    ],
+    "rotation_xyzw": [
+     -1.4e-06,
+     0.0,
+     1.3e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6074226,
+     1.0524982,
+     -0.008708
+    ],
+    "rotation_xyzw": [
+     -0.025424,
+     -0.0128916,
+     -0.9238662,
+     0.3816528
+    ]
+   }
+  },
+  {
+   "name": "b__R_Thumb0__",
+   "fnv32": "0xD2A9E720",
+   "parent": "b__R_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0194369,
+     0.0059501,
+     0.0283034
+    ],
+    "rotation_xyzw": [
+     -0.438299,
+     -0.3922027,
+     0.0435347,
+     0.807574
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.598738,
+     1.0766073,
+     0.0089907
+    ],
+    "rotation_xyzw": [
+     -0.5507101,
+     0.2459458,
+     -0.7251596,
+     0.3322239
+    ]
+   }
+  },
+  {
+   "name": "b__R_Thumb1__",
+   "fnv32": "0x92ABC109",
+   "parent": "b__R_Thumb0__",
+   "rest_local": {
+    "translation": [
+     0.0309988,
+     1e-07,
+     -6e-07
+    ],
+    "rotation_xyzw": [
+     -2e-07,
+     0.0,
+     9e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6040918,
+     1.0532737,
+     0.0286837
+    ],
+    "rotation_xyzw": [
+     -0.5507098,
+     0.2459465,
+     -0.7251593,
+     0.3322244
+    ]
+   }
+  },
+  {
+   "name": "b__R_Thumb2__",
+   "fnv32": "0x92A505CE",
+   "parent": "b__R_Thumb1__",
+   "rest_local": {
+    "translation": [
+     0.0390019,
+     2e-07,
+     -6e-07
+    ],
+    "rotation_xyzw": [
+     -1e-07,
+     1e-07,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6108277,
+     1.0239159,
+     0.0534608
+    ],
+    "rotation_xyzw": [
+     -0.5507098,
+     0.2459466,
+     -0.7251593,
+     0.3322243
+    ]
+   }
+  },
+  {
+   "name": "b__R_Pinky0__",
+   "fnv32": "0xA8B5E7D3",
+   "parent": "b__R_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0701913,
+     0.0004592,
+     -0.0279521
+    ],
+    "rotation_xyzw": [
+     -5.02e-05,
+     0.0074259,
+     0.0065152,
+     0.9999513
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6406068,
+     1.0423077,
+     -0.0443139
+    ],
+    "rotation_xyzw": [
+     -0.0186647,
+     -0.0098465,
+     -0.9215289,
+     0.3877358
+    ]
+   }
+  },
+  {
+   "name": "b__R_Pinky1__",
+   "fnv32": "0xA8B3A8AA",
+   "parent": "b__R_Pinky0__",
+   "rest_local": {
+    "translation": [
+     0.0400009,
+     1.2e-06,
+     -1.2e-06
+    ],
+    "rotation_xyzw": [
+     1.7e-06,
+     -2.5e-06,
+     -4.47e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6685516,
+     1.0137361,
+     -0.0426336
+    ],
+    "rotation_xyzw": [
+     -0.0186659,
+     -0.0098499,
+     -0.9215462,
+     0.3876946
+    ]
+   }
+  },
+  {
+   "name": "b__R_Pinky2__",
+   "fnv32": "0xA8BA64E5",
+   "parent": "b__R_Pinky1__",
+   "rest_local": {
+    "translation": [
+     0.021997,
+     -7e-07,
+     -7e-07
+    ],
+    "rotation_xyzw": [
+     -1e-06,
+     0.0,
+     -2.05e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6839212,
+     0.9980265,
+     -0.0417095
+    ],
+    "rotation_xyzw": [
+     -0.0186661,
+     -0.0098493,
+     -0.9215542,
+     0.3876758
+    ]
+   }
+  },
+  {
+   "name": "b__R_Ring0__",
+   "fnv32": "0x1CA23C66",
+   "parent": "b__R_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0752349,
+     -0.0014466,
+     -0.0091432
+    ],
+    "rotation_xyzw": [
+     -9e-07,
+     -3.5e-06,
+     0.0211497,
+     0.9997764
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6448213,
+     1.0409175,
+     -0.0252575
+    ],
+    "rotation_xyzw": [
+     -0.0256939,
+     -0.0123531,
+     -0.9155928,
+     0.401095
+    ]
+   }
+  },
+  {
+   "name": "b__R_Ring1__",
+   "fnv32": "0x5CA4DFCF",
+   "parent": "b__R_Ring0__",
+   "rest_local": {
+    "translation": [
+     0.0439949,
+     -6e-07,
+     -1.3e-06
+    ],
+    "rotation_xyzw": [
+     9e-07,
+     7.5e-06,
+     0.0001435,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.674603,
+     1.0086324,
+     -0.0227528
+    ],
+    "rotation_xyzw": [
+     -0.0256884,
+     -0.0123473,
+     -0.9155354,
+     0.4012264
+    ]
+   }
+  },
+  {
+   "name": "b__R_Ring2__",
+   "fnv32": "0x1CA84C38",
+   "parent": "b__R_Ring1__",
+   "rest_local": {
+    "translation": [
+     0.0270021,
+     -8e-07,
+     -8e-07
+    ],
+    "rotation_xyzw": [
+     -1.3e-06,
+     0.0,
+     -2.05e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6928762,
+     0.9888123,
+     -0.021216
+    ],
+    "rotation_xyzw": [
+     -0.0256887,
+     -0.0123467,
+     -0.9155437,
+     0.4012075
+    ]
+   }
+  },
+  {
+   "name": "b__R_Ring_slot",
+   "fnv32": "0xCE76A127",
+   "parent": "b__R_Ring0__",
+   "rest_local": {
+    "translation": [
+     0.01065,
+     -0.0071402,
+     0.0034387
+    ],
+    "rotation_xyzw": [
+     -1e-07,
+     3.5e-06,
+     -4.6e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6571517,
+     1.0380913,
+     -0.0212321
+    ],
+    "rotation_xyzw": [
+     -0.0256906,
+     -0.0123518,
+     -0.9155947,
+     0.4010907
+    ]
+   }
+  },
+  {
+   "name": "b__R_Mid0__",
+   "fnv32": "0xBD2CE17E",
+   "parent": "b__R_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0758195,
+     -0.0014727,
+     0.0129008
+    ],
+    "rotation_xyzw": [
+     -5e-07,
+     1e-06,
+     0.014769,
+     0.999891
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6444347,
+     1.0414771,
+     -0.0032162
+    ],
+    "rotation_xyzw": [
+     -0.0256102,
+     -0.0125155,
+     -0.9181339,
+     0.3952438
+    ]
+   }
+  },
+  {
+   "name": "b__R_Mid1__",
+   "fnv32": "0xBD2F1FE7",
+   "parent": "b__R_Mid0__",
+   "rest_local": {
+    "translation": [
+     0.0460021,
+     -3e-07,
+     -1.4e-06
+    ],
+    "rotation_xyzw": [
+     8e-07,
+     -1e-06,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6760038,
+     1.0081196,
+     -0.0005991
+    ],
+    "rotation_xyzw": [
+     -0.0256108,
+     -0.0125166,
+     -0.9181339,
+     0.3952438
+    ]
+   }
+  },
+  {
+   "name": "b__R_Mid2__",
+   "fnv32": "0x7D30F9D0",
+   "parent": "b__R_Mid1__",
+   "rest_local": {
+    "translation": [
+     0.029,
+     -1.3e-06,
+     -9e-07
+    ],
+    "rotation_xyzw": [
+     -1.5e-06,
+     0.0,
+     -2.24e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.695906,
+     0.9870915,
+     0.0010508
+    ],
+    "rotation_xyzw": [
+     -0.0256111,
+     -0.0125158,
+     -0.9181427,
+     0.3952233
+    ]
+   }
+  },
+  {
+   "name": "b__R_Index0__",
+   "fnv32": "0xEB208104",
+   "parent": "b__R_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0727862,
+     0.0012134,
+     0.0352578
+    ],
+    "rotation_xyzw": [
+     -1.5e-06,
+     -0.0264993,
+     1.5e-05,
+     0.9996489
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6395627,
+     1.0426778,
+     0.0189441
+    ],
+    "rotation_xyzw": [
+     -0.0498971,
+     -0.0230001,
+     -0.9228672,
+     0.3811789
+    ]
+   }
+  },
+  {
+   "name": "b__R_Index1__",
+   "fnv32": "0xEB22BFAD",
+   "parent": "b__R_Index0__",
+   "rest_local": {
+    "translation": [
+     0.044001,
+     1.2e-06,
+     -1.3e-06
+    ],
+    "rotation_xyzw": [
+     -9e-07,
+     -3e-06,
+     -6.52e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6705574,
+     1.0118208,
+     0.0237667
+    ],
+    "rotation_xyzw": [
+     -0.0498987,
+     -0.0230037,
+     -0.922892,
+     0.3811187
+    ]
+   }
+  },
+  {
+   "name": "b__R_Index2__",
+   "fnv32": "0x2B1C68B2",
+   "parent": "b__R_Index1__",
+   "rest_local": {
+    "translation": [
+     0.024999,
+     1e-06,
+     -7e-07
+    ],
+    "rotation_xyzw": [
+     2.5e-06,
+     -0.0,
+     2.05e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.6881691,
+     0.9942915,
+     0.0265067
+    ],
+    "rotation_xyzw": [
+     -0.0498982,
+     -0.023005,
+     -0.9228841,
+     0.3811377
+    ]
+   }
+  },
+  {
+   "name": "b__R_ForearmTarget_slot",
+   "fnv32": "0x5B099700",
+   "parent": "b__R_Forearm__",
+   "rest_local": {
+    "translation": [
+     0.0489799,
+     -0.0008825,
+     0.0342272
+    ],
+    "rotation_xyzw": [
+     -5.6e-06,
+     0.0,
+     -7.4e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.4458994,
+     1.2853577,
+     -0.034926
+    ],
+    "rotation_xyzw": [
+     0.2517933,
+     -0.6620883,
+     -0.6444557,
+     0.2879517
+    ]
+   }
+  },
+  {
+   "name": "b__R_Elbow__",
+   "fnv32": "0x0CFDEDB1",
+   "parent": "b__R_Forearm__",
+   "rest_local": {
+    "translation": [
+     -0.0,
+     -0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -5.9e-06,
+     -0.0,
+     -4.7e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.3870605,
+     1.2956594,
+     -0.0367048
+    ],
+    "rotation_xyzw": [
+     0.2517914,
+     -0.6620888,
+     -0.6444551,
+     0.2879536
+    ]
+   }
+  },
+  {
+   "name": "b__R_ShoulderTwist__",
+   "fnv32": "0xC619C029",
+   "parent": "b__R_UpperArm__",
+   "rest_local": {
+    "translation": [
+     0.0,
+     0.0,
+     1e-07
+    ],
+    "rotation_xyzw": [
+     0.0068861,
+     -1e-07,
+     1.17e-05,
+     0.9999763
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.1600011,
+     1.5219872,
+     -0.020556
+    ],
+    "rotation_xyzw": [
+     0.2886032,
+     -0.6521842,
+     -0.6544701,
+     0.2510634
+    ]
+   }
+  },
+  {
+   "name": "b__R_outShortSleeve_slot",
+   "fnv32": "0x2993E16F",
+   "parent": "b__R_UpperArm__",
+   "rest_local": {
+    "translation": [
+     0.14698,
+     -0.008993,
+     0.0309801
+    ],
+    "rotation_xyzw": [
+     -1.9e-06,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.2854913,
+     1.440598,
+     -0.0370409
+    ],
+    "rotation_xyzw": [
+     0.2868747,
+     -0.6476574,
+     -0.6589497,
+     0.2530378
+    ]
+   }
+  },
+  {
+   "name": "b__L_Clavicle__",
+   "fnv32": "0xA303CE83",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     0.0750228,
+     -0.0037128,
+     0.02
+    ],
+    "rotation_xyzw": [
+     0.080349,
+     -0.702527,
+     0.080349,
+     0.7025268
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0199999,
+     1.5219872,
+     -0.0205559
+    ],
+    "rotation_xyzw": [
+     0.7071086,
+     -1e-07,
+     0.0,
+     0.7071049
+    ]
+   }
+  },
+  {
+   "name": "b__L_UpperArm__",
+   "fnv32": "0x0C9E57D0",
+   "parent": "b__L_Clavicle__",
+   "rest_local": {
+    "translation": [
+     0.140001,
+     -0.0,
+     -2e-07
+    ],
+    "rotation_xyzw": [
+     0.0079513,
+     -0.3817766,
+     -0.0238411,
+     0.923913
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1600009,
+     1.5219872,
+     -0.0205559
+    ],
+    "rotation_xyzw": [
+     0.6589292,
+     -0.2530979,
+     -0.2868156,
+     0.6476809
+    ]
+   }
+  },
+  {
+   "name": "b__L_Forearm__",
+   "fnv32": "0x15AF037E",
+   "parent": "b__L_UpperArm__",
+   "rest_local": {
+    "translation": [
+     0.3209999,
+     2.5e-06,
+     -1e-07
+    ],
+    "rotation_xyzw": [
+     0.0,
+     -8e-07,
+     0.0533625,
+     0.9985752
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.3870624,
+     1.2956574,
+     -0.0366448
+    ],
+    "rotation_xyzw": [
+     0.6444842,
+     -0.2878999,
+     -0.2518456,
+     0.6620631
+    ]
+   }
+  },
+  {
+   "name": "b__L_ForearmTwist__",
+   "fnv32": "0x4596109B",
+   "parent": "b__L_Forearm__",
+   "rest_local": {
+    "translation": [
+     0.141235,
+     -1e-07,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -0.0002496,
+     -1e-07,
+     1.49e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.4869685,
+     1.1961476,
+     -0.0286518
+    ],
+    "rotation_xyzw": [
+     0.6443148,
+     -0.2878467,
+     -0.2519077,
+     0.6622276
+    ]
+   }
+  },
+  {
+   "name": "b__L_Bracelet_slot",
+   "fnv32": "0x2AB0350B",
+   "parent": "b__L_ForearmTwist__",
+   "rest_local": {
+    "translation": [
+     0.12275,
+     -3e-06,
+     -0.01914
+    ],
+    "rotation_xyzw": [
+     1.3e-05,
+     0.0,
+     7.5e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.5873088,
+     1.1232194,
+     -0.0217808
+    ],
+    "rotation_xyzw": [
+     0.6443212,
+     -0.2878547,
+     -0.2518989,
+     0.6622211
+    ]
+   }
+  },
+  {
+   "name": "b__L_Hand__",
+   "fnv32": "0x7CCD6D29",
+   "parent": "b__L_Forearm__",
+   "rest_local": {
+    "translation": [
+     0.287229,
+     -3e-07,
+     1e-07
+    ],
+    "rotation_xyzw": [
+     0.7067888,
+     8.82e-05,
+     6.71e-05,
+     0.7074246
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.590241,
+     1.0932846,
+     -0.0203894
+    ],
+    "rotation_xyzw": [
+     0.9238657,
+     -0.3816539,
+     0.0254239,
+     0.0128878
+    ]
+   }
+  },
+  {
+   "name": "b__L_Stigmata",
+   "fnv32": "0x3CBEE81E",
+   "parent": "b__L_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0415607,
+     0.0168191,
+     -0.0092688
+    ],
+    "rotation_xyzw": [
+     0.0,
+     -0.0,
+     -1.9e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6074245,
+     1.0524904,
+     -0.0087004
+    ],
+    "rotation_xyzw": [
+     0.9238665,
+     -0.3816522,
+     0.0254238,
+     0.0128879
+    ]
+   }
+  },
+  {
+   "name": "b__L_Thumb0__",
+   "fnv32": "0xEFF5BB2E",
+   "parent": "b__L_Hand__",
+   "rest_local": {
+    "translation": [
+     0.019438,
+     0.0059476,
+     -0.0283034
+    ],
+    "rotation_xyzw": [
+     0.4383046,
+     0.3921963,
+     0.0435243,
+     0.8075746
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.5987419,
+     1.0766001,
+     0.0089986
+    ],
+    "rotation_xyzw": [
+     -0.725157,
+     0.3322267,
+     -0.5507099,
+     0.24595
+    ]
+   }
+  },
+  {
+   "name": "b__L_Thumb1__",
+   "fnv32": "0xAFF79517",
+   "parent": "b__L_Thumb0__",
+   "rest_local": {
+    "translation": [
+     0.030997,
+     -1.9e-06,
+     1.6e-06
+    ],
+    "rotation_xyzw": [
+     -4e-07,
+     -1e-07,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6040966,
+     1.0532689,
+     0.0286911
+    ],
+    "rotation_xyzw": [
+     -0.7251571,
+     0.3322269,
+     -0.5507098,
+     0.2459497
+    ]
+   }
+  },
+  {
+   "name": "b__L_Thumb2__",
+   "fnv32": "0xAFF9D380",
+   "parent": "b__L_Thumb1__",
+   "rest_local": {
+    "translation": [
+     0.039001,
+     -7e-07,
+     2.8e-06
+    ],
+    "rotation_xyzw": [
+     2e-07,
+     -1e-07,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6108344,
+     1.0239122,
+     0.0534674
+    ],
+    "rotation_xyzw": [
+     -0.725157,
+     0.3322267,
+     -0.5507098,
+     0.2459499
+    ]
+   }
+  },
+  {
+   "name": "b__L_Index0__",
+   "fnv32": "0xB1F508AA",
+   "parent": "b__L_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0727861,
+     0.0012084,
+     -0.0352569
+    ],
+    "rotation_xyzw": [
+     1.9e-06,
+     0.0264973,
+     0.0,
+     0.999649
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6395666,
+     1.0426718,
+     0.0189507
+    ],
+    "rotation_xyzw": [
+     0.9228677,
+     -0.3811784,
+     0.0498955,
+     0.0229944
+    ]
+   }
+  },
+  {
+   "name": "b__L_Index1__",
+   "fnv32": "0xB1F747D3",
+   "parent": "b__L_Index0__",
+   "rest_local": {
+    "translation": [
+     0.044002,
+     -1.1e-06,
+     1.3e-06
+    ],
+    "rotation_xyzw": [
+     -1.7e-06,
+     -0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6705636,
+     1.0118155,
+     0.0237731
+    ],
+    "rotation_xyzw": [
+     0.9228677,
+     -0.3811785,
+     0.0498949,
+     0.022996
+    ]
+   }
+  },
+  {
+   "name": "b__L_Index2__",
+   "fnv32": "0xF1F9EABC",
+   "parent": "b__L_Index1__",
+   "rest_local": {
+    "translation": [
+     0.0249989,
+     -7e-07,
+     7e-07
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -1.8e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6881741,
+     0.9942852,
+     0.0265128
+    ],
+    "rotation_xyzw": [
+     0.9228684,
+     -0.3811768,
+     0.0498948,
+     0.0229961
+    ]
+   }
+  },
+  {
+   "name": "b__L_Mid0__",
+   "fnv32": "0x27BFBAD0",
+   "parent": "b__L_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0758174,
+     -0.0014797,
+     -0.0128998
+    ],
+    "rotation_xyzw": [
+     5e-07,
+     -1e-07,
+     0.014754,
+     0.9998912
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6444386,
+     1.041474,
+     -0.0032097
+    ],
+    "rotation_xyzw": [
+     0.9181343,
+     -0.3952431,
+     0.0256113,
+     0.0125109
+    ]
+   }
+  },
+  {
+   "name": "b__L_Mid1__",
+   "fnv32": "0x27C1F979",
+   "parent": "b__L_Mid0__",
+   "rest_local": {
+    "translation": [
+     0.0460022,
+     -3e-07,
+     1.4e-06
+    ],
+    "rotation_xyzw": [
+     -8e-07,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.676008,
+     1.0081166,
+     -0.0005927
+    ],
+    "rotation_xyzw": [
+     0.9181343,
+     -0.3952431,
+     0.025611,
+     0.0125116
+    ]
+   }
+  },
+  {
+   "name": "b__L_Mid2__",
+   "fnv32": "0x67BBA27E",
+   "parent": "b__L_Mid1__",
+   "rest_local": {
+    "translation": [
+     0.0289998,
+     -3e-07,
+     8e-07
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6959095,
+     0.987088,
+     0.0010571
+    ],
+    "rotation_xyzw": [
+     0.9181343,
+     -0.3952431,
+     0.025611,
+     0.0125117
+    ]
+   }
+  },
+  {
+   "name": "b__L_Ring0__",
+   "fnv32": "0x17472B18",
+   "parent": "b__L_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0752367,
+     -0.0014506,
+     0.0091442
+    ],
+    "rotation_xyzw": [
+     5e-07,
+     -1e-07,
+     0.0211272,
+     0.9997768
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6448261,
+     1.0409098,
+     -0.0252507
+    ],
+    "rotation_xyzw": [
+     0.9155962,
+     -0.4010874,
+     0.0256906,
+     0.0123474
+    ]
+   }
+  },
+  {
+   "name": "b__L_Ring1__",
+   "fnv32": "0x17496981",
+   "parent": "b__L_Ring0__",
+   "rest_local": {
+    "translation": [
+     0.0439951,
+     7e-07,
+     1.3e-06
+    ],
+    "rotation_xyzw": [
+     -4e-07,
+     0.0,
+     3.8e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6746075,
+     1.0086242,
+     -0.0227465
+    ],
+    "rotation_xyzw": [
+     0.9155947,
+     -0.4010909,
+     0.0256905,
+     0.0123476
+    ]
+   }
+  },
+  {
+   "name": "b__L_Ring2__",
+   "fnv32": "0x17411B46",
+   "parent": "b__L_Ring1__",
+   "rest_local": {
+    "translation": [
+     0.027003,
+     2e-07,
+     8e-07
+    ],
+    "rotation_xyzw": [
+     0.0,
+     -0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6928865,
+     0.9888082,
+     -0.0212095
+    ],
+    "rotation_xyzw": [
+     0.9155947,
+     -0.4010909,
+     0.0256905,
+     0.0123476
+    ]
+   }
+  },
+  {
+   "name": "b__L_Ring_slot",
+   "fnv32": "0xBABB3A7D",
+   "parent": "b__L_Ring0__",
+   "rest_local": {
+    "translation": [
+     0.0106503,
+     -0.0071398,
+     -0.0034387
+    ],
+    "rotation_xyzw": [
+     -5e-07,
+     0.0,
+     4.2e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6571564,
+     1.0380833,
+     -0.0212254
+    ],
+    "rotation_xyzw": [
+     0.9155945,
+     -0.4010913,
+     0.0256904,
+     0.0123477
+    ]
+   }
+  },
+  {
+   "name": "b__L_Pinky0__",
+   "fnv32": "0xB3881055",
+   "parent": "b__L_Hand__",
+   "rest_local": {
+    "translation": [
+     0.0701902,
+     0.0004525,
+     0.0279531
+    ],
+    "rotation_xyzw": [
+     5.01e-05,
+     -0.0074266,
+     0.0065003,
+     0.9999513
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6406114,
+     1.0423043,
+     -0.0443073
+    ],
+    "rotation_xyzw": [
+     0.9215294,
+     -0.3877351,
+     0.0186643,
+     0.0098412
+    ]
+   }
+  },
+  {
+   "name": "b__L_Pinky1__",
+   "fnv32": "0xF386366C",
+   "parent": "b__L_Pinky0__",
+   "rest_local": {
+    "translation": [
+     0.0400021,
+     7e-07,
+     1.2e-06
+    ],
+    "rotation_xyzw": [
+     -6e-07,
+     -0.0,
+     -1.9e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6685573,
+     1.0137321,
+     -0.0426272
+    ],
+    "rotation_xyzw": [
+     0.9215301,
+     -0.3877335,
+     0.0186641,
+     0.0098418
+    ]
+   }
+  },
+  {
+   "name": "b__L_Pinky2__",
+   "fnv32": "0xF383F7C3",
+   "parent": "b__L_Pinky1__",
+   "rest_local": {
+    "translation": [
+     0.0219969,
+     6e-07,
+     6e-07
+    ],
+    "rotation_xyzw": [
+     -1e-06,
+     -0.0,
+     2.23e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.6839246,
+     0.9980204,
+     -0.0417033
+    ],
+    "rotation_xyzw": [
+     0.9215214,
+     -0.3877541,
+     0.0186639,
+     0.0098423
+    ]
+   }
+  },
+  {
+   "name": "b__L_ForearmTarget_slot",
+   "fnv32": "0x772ABBA6",
+   "parent": "b__L_Forearm__",
+   "rest_local": {
+    "translation": [
+     0.04898,
+     -0.0008835,
+     -0.034227
+    ],
+    "rotation_xyzw": [
+     -7.4e-06,
+     -0.0,
+     -1.9e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.4459015,
+     1.2853553,
+     -0.0348749
+    ],
+    "rotation_xyzw": [
+     0.6444799,
+     -0.2878968,
+     -0.251849,
+     0.6620674
+    ]
+   }
+  },
+  {
+   "name": "b__L_Elbow__",
+   "fnv32": "0x01B12863",
+   "parent": "b__L_Forearm__",
+   "rest_local": {
+    "translation": [
+     0.0,
+     -0.0,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     -6.6e-06,
+     0.0,
+     9e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.3870624,
+     1.2956574,
+     -0.0366448
+    ],
+    "rotation_xyzw": [
+     0.6444796,
+     -0.2878988,
+     -0.2518469,
+     0.6620675
+    ]
+   }
+  },
+  {
+   "name": "b__L_ShoulderTwist__",
+   "fnv32": "0xAF9E9A53",
+   "parent": "b__L_UpperArm__",
+   "rest_local": {
+    "translation": [
+     -1e-07,
+     0.0,
+     -1e-07
+    ],
+    "rotation_xyzw": [
+     -0.0068282,
+     -2e-07,
+     -1.46e-05,
+     0.9999767
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1600009,
+     1.5219872,
+     -0.0205559
+    ],
+    "rotation_xyzw": [
+     0.6544951,
+     -0.251124,
+     -0.2885467,
+     0.6521609
+    ]
+   }
+  },
+  {
+   "name": "b__L_outShortSleeve_slot",
+   "fnv32": "0xACA798D9",
+   "parent": "b__L_UpperArm__",
+   "rest_local": {
+    "translation": [
+     0.1469801,
+     -0.0089922,
+     -0.0309799
+    ],
+    "rotation_xyzw": [
+     -5.6e-06,
+     1e-07,
+     -7.5e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.2854934,
+     1.4405959,
+     -0.0370134
+    ],
+    "rotation_xyzw": [
+     0.6589275,
+     -0.2530913,
+     -0.2868218,
+     0.6476825
+    ]
+   }
+  },
+  {
+   "name": "b__L_ShoulderTarget_slot",
+   "fnv32": "0x4F8A24BE",
+   "parent": "b__L_Clavicle__",
+   "rest_local": {
+    "translation": [
+     0.107,
+     -0.0207602,
+     -0.04599
+    ],
+    "rotation_xyzw": [
+     -3.7e-06,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1269999,
+     1.5679772,
+     -0.0413159
+    ],
+    "rotation_xyzw": [
+     0.7071059,
+     -1e-07,
+     0.0,
+     0.7071076
+    ]
+   }
+  },
+  {
+   "name": "b__R_ArmExportPole__",
+   "fnv32": "0x65DEBC06",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     -0.0130202,
+     -0.5529996,
+     -0.368
+    ],
+    "rotation_xyzw": [
+     0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.368,
+     1.3121973,
+     -0.53578
+    ],
+    "rotation_xyzw": [
+     0.4399476,
+     0.5535757,
+     0.4399477,
+     0.5535758
+    ]
+   }
+  },
+  {
+   "name": "b__L_ArmExportPole__",
+   "fnv32": "0x6A2F5524",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     -0.0130202,
+     -0.5529996,
+     0.368
+    ],
+    "rotation_xyzw": [
+     0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.368,
+     1.3121973,
+     -0.5357798
+    ],
+    "rotation_xyzw": [
+     0.4399476,
+     0.5535757,
+     0.4399477,
+     0.5535758
+    ]
+   }
+  },
+  {
+   "name": "b__R_HandDangle_slot",
+   "fnv32": "0x687E8BDB",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     -0.4315338,
+     -0.1000242,
+     -0.17243
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.1724301,
+     1.0067656,
+     -7.8e-06
+    ],
+    "rotation_xyzw": [
+     0.4399476,
+     0.5535757,
+     0.4399477,
+     0.5535758
+    ]
+   }
+  },
+  {
+   "name": "b__L_HandDangle_slot",
+   "fnv32": "0x3BFF1EC1",
+   "parent": "b__Spine2__",
+   "rest_local": {
+    "translation": [
+     -0.4315338,
+     -0.1000242,
+     0.17243
+    ],
+    "rotation_xyzw": [
+     0.0,
+     -0.0,
+     1.49e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1724299,
+     1.0067656,
+     -7.8e-06
+    ],
+    "rotation_xyzw": [
+     0.4399559,
+     0.5535692,
+     0.4399559,
+     0.5535692
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_L_Breast__",
+   "fnv32": "0x0DE2936B",
+   "parent": "b__Spine1__",
+   "rest_local": {
+    "translation": [
+     0.127816,
+     0.091938,
+     0.074
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0739999,
+     1.4180169,
+     0.091938
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_breastTarget_slot",
+   "fnv32": "0x28696C2B",
+   "parent": "b__CAS_L_Breast__",
+   "rest_local": {
+    "translation": [
+     -0.02275,
+     0.044409,
+     0.00701
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0810099,
+     1.3952669,
+     0.136347
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_frontTorsoTarget_slot",
+   "fnv32": "0x46327B8C",
+   "parent": "b__Spine1__",
+   "rest_local": {
+    "translation": [
+     -0.00337,
+     0.09912,
+     0.04655
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0465499,
+     1.2868309,
+     0.0991199
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_sideBackTorsoTarget_slot",
+   "fnv32": "0xE06C74D5",
+   "parent": "b__Spine1__",
+   "rest_local": {
+    "translation": [
+     0.018769,
+     -0.04311,
+     0.10112
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1011199,
+     1.30897,
+     -0.04311
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__CAS_R_Breast__",
+   "fnv32": "0x4ECDEAC9",
+   "parent": "b__Spine1__",
+   "rest_local": {
+    "translation": [
+     0.127818,
+     0.091938,
+     -0.074
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0740001,
+     1.4180189,
+     0.0919379
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_breastTarget_slot",
+   "fnv32": "0xC94C0C65",
+   "parent": "b__CAS_R_Breast__",
+   "rest_local": {
+    "translation": [
+     -0.02275,
+     0.044409,
+     -0.00701
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0810101,
+     1.3952689,
+     0.1363469
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_frontTorsoTarget_slot",
+   "fnv32": "0x425D636A",
+   "parent": "b__Spine1__",
+   "rest_local": {
+    "translation": [
+     -0.00337,
+     0.09912,
+     -0.04655
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0465501,
+     1.2868309,
+     0.0991199
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_sideBackTorsoTarget_slot",
+   "fnv32": "0xE8507E6F",
+   "parent": "b__Spine1__",
+   "rest_local": {
+    "translation": [
+     0.018769,
+     -0.04311,
+     -0.10112
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.1011201,
+     1.30897,
+     -0.0431101
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_BackTarget_slot",
+   "fnv32": "0xBD4CC753",
+   "parent": "b__Spine1__",
+   "rest_local": {
+    "translation": [
+     0.03441,
+     -0.082587,
+     -0.046487
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0464871,
+     1.3246109,
+     -0.0825871
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_BackTarget_slot",
+   "fnv32": "0x5A5E1651",
+   "parent": "b__Spine1__",
+   "rest_local": {
+    "translation": [
+     0.03441,
+     -0.082587,
+     0.046487
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0464869,
+     1.3246109,
+     -0.0825871
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__Carry__",
+   "fnv32": "0xD040F872",
+   "parent": "b__Spine1__",
+   "rest_local": {
+    "translation": [
+     0.0,
+     -0.0,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.2902009,
+     -1e-07
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_carry_slot",
+   "fnv32": "0x8EEABF86",
+   "parent": "b__Carry__",
+   "rest_local": {
+    "translation": [
+     -0.167171,
+     0.17724,
+     -0.08997
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0899701,
+     1.1230299,
+     0.1772399
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_carry_slot",
+   "fnv32": "0xD97D2E80",
+   "parent": "b__Carry__",
+   "rest_local": {
+    "translation": [
+     -0.167171,
+     0.17724,
+     0.08997
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0899699,
+     1.1230299,
+     0.17724
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_backBellyTarget_slot",
+   "fnv32": "0x91B1B2DB",
+   "parent": "b__Spine0__",
+   "rest_local": {
+    "translation": [
+     0.01099,
+     -0.04036,
+     0.11848
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1184799,
+     1.13919,
+     -0.04036
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_BellyTarget_slot",
+   "fnv32": "0x0CF10D3E",
+   "parent": "b__Spine0__",
+   "rest_local": {
+    "translation": [
+     -0.00401,
+     0.10062,
+     0.035587
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0355869,
+     1.12419,
+     0.10062
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_frontBellyTarget_slot",
+   "fnv32": "0x5C614B0F",
+   "parent": "b__Spine0__",
+   "rest_local": {
+    "translation": [
+     0.00401,
+     0.072886,
+     0.11323
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1132299,
+     1.1322099,
+     0.072886
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_backBellyTarget_slot",
+   "fnv32": "0x98E8FF25",
+   "parent": "b__Spine0__",
+   "rest_local": {
+    "translation": [
+     0.01099,
+     -0.04036,
+     -0.11848
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.1184801,
+     1.13919,
+     -0.0403601
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_BellyTarget_slot",
+   "fnv32": "0xE75F9BD4",
+   "parent": "b__Spine0__",
+   "rest_local": {
+    "translation": [
+     -0.00401,
+     0.10062,
+     -0.035587
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0355871,
+     1.12419,
+     0.10062
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_frontBellyTarget_slot",
+   "fnv32": "0x5BC6AAF1",
+   "parent": "b__Spine0__",
+   "rest_local": {
+    "translation": [
+     0.00401,
+     0.072886,
+     -0.11323
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.1132301,
+     1.1322099,
+     0.0728859
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__L_lowBackTarget_slot",
+   "fnv32": "0x80E537C3",
+   "parent": "b__Spine0__",
+   "rest_local": {
+    "translation": [
+     0.01,
+     -0.071603,
+     0.04965
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0496499,
+     1.1381999,
+     -0.071603
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__R_lowBackTarget_slot",
+   "fnv32": "0xAC57C1D9",
+   "parent": "b__Spine0__",
+   "rest_local": {
+    "translation": [
+     0.01,
+     -0.071603,
+     -0.04965
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0496501,
+     1.1381999,
+     -0.0716031
+    ],
+    "rotation_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5000001
+    ]
+   }
+  },
+  {
+   "name": "b__Pelvis__",
+   "fnv32": "0x556B181A",
+   "parent": "b__ROOT_bind__",
+   "rest_local": {
+    "translation": [
+     0.1110001,
+     0.0,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -1.0,
+     0.0,
+     1e-07
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -1e-07,
+     1.1222,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     -0.5,
+     -0.4999999,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__L_Thigh__",
+   "fnv32": "0xC6035E5E",
+   "parent": "b__Pelvis__",
+   "rest_local": {
+    "translation": [
+     0.1110001,
+     -0.0,
+     -0.066
+    ],
+    "rotation_xyzw": [
+     0.0002384,
+     0.0183406,
+     0.0130015,
+     0.9997473
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0659999,
+     1.0112,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.5026625,
+     -0.4973233,
+     -0.4840833,
+     0.5154255
+    ]
+   }
+  },
+  {
+   "name": "b__L_Calf__",
+   "fnv32": "0x85E195D0",
+   "parent": "b__L_Thigh__",
+   "rest_local": {
+    "translation": [
+     0.484001,
+     -1.4e-06,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -9e-07,
+     0.0,
+     -0.0395936,
+     0.999216
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0837462,
+     0.5276881,
+     0.0125851
+    ],
+    "rotation_xyzw": [
+     0.5219586,
+     -0.4770306,
+     -0.5041117,
+     0.4958552
+    ]
+   }
+  },
+  {
+   "name": "b__L_Foot__",
+   "fnv32": "0x23B79422",
+   "parent": "b__L_Calf__",
+   "rest_local": {
+    "translation": [
+     0.419,
+     5.6e-06,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     6e-07,
+     -1.2e-06,
+     0.4177415,
+     0.9085659
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0990927,
+     0.1095622,
+     -0.0096895
+    ],
+    "rotation_xyzw": [
+     0.274958,
+     -0.6514585,
+     -0.2508798,
+     0.6611046
+    ]
+   }
+  },
+  {
+   "name": "b__L_Toe__",
+   "fnv32": "0xFBCF5C32",
+   "parent": "b__L_Foot__",
+   "rest_local": {
+    "translation": [
+     0.159568,
+     -4e-07,
+     -2e-07
+    ],
+    "rotation_xyzw": [
+     1.5e-06,
+     1e-07,
+     0.3718829,
+     0.9282796
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1031336,
+     -0.0005341,
+     0.1057419
+    ],
+    "rotation_xyzw": [
+     0.0129726,
+     -0.7069882,
+     0.012968,
+     0.7069875
+    ]
+   }
+  },
+  {
+   "name": "b__L_frontCalfTarget_slot",
+   "fnv32": "0x18CB5A9F",
+   "parent": "b__L_Calf__",
+   "rest_local": {
+    "translation": [
+     0.1408999,
+     0.0145519,
+     -0.006987
+    ],
+    "rotation_xyzw": [
+     2e-07,
+     -1e-07,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0959176,
+     0.3865653,
+     0.0196241
+    ],
+    "rotation_xyzw": [
+     0.5219588,
+     -0.4770308,
+     -0.5041116,
+     0.495855
+    ]
+   }
+  },
+  {
+   "name": "b__L_inCalfTarget_slot",
+   "fnv32": "0xEFB28827",
+   "parent": "b__L_Calf__",
+   "rest_local": {
+    "translation": [
+     0.1459003,
+     -0.0250281,
+     0.0401
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -1e-07,
+     7.4e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0489682,
+     0.3819515,
+     -0.0201657
+    ],
+    "rotation_xyzw": [
+     0.5219551,
+     -0.4770345,
+     -0.504108,
+     0.4958589
+    ]
+   }
+  },
+  {
+   "name": "b__L_KneeTarget_slot",
+   "fnv32": "0x0E7DFA65",
+   "parent": "b__L_Calf__",
+   "rest_local": {
+    "translation": [
+     -5e-07,
+     0.04243,
+     0.0005991
+    ],
+    "rotation_xyzw": [
+     -5e-07,
+     0.0,
+     1.56e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0832304,
+     0.525412,
+     0.0549551
+    ],
+    "rotation_xyzw": [
+     0.521951,
+     -0.4770386,
+     -0.5041041,
+     0.4958633
+    ]
+   }
+  },
+  {
+   "name": "b__L_Skirt__",
+   "fnv32": "0x35DB9617",
+   "parent": "b__L_Thigh__",
+   "rest_local": {
+    "translation": [
+     -0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -2.51e-05,
+     -0.0010015,
+     -0.0014924,
+     0.9999984
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0659999,
+     1.0112,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.5029061,
+     -0.4970764,
+     -0.4853676,
+     0.5142167
+    ]
+   }
+  },
+  {
+   "name": "b__L_ThighTwist__",
+   "fnv32": "0xD0C4D27B",
+   "parent": "b__L_Thigh__",
+   "rest_local": {
+    "translation": [
+     -0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -1e-07,
+     0.0,
+     -0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0659999,
+     1.0112,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.5026625,
+     -0.4973232,
+     -0.4840833,
+     0.5154254
+    ]
+   }
+  },
+  {
+   "name": "b__L_LegExportPole__",
+   "fnv32": "0xB254A72E",
+   "parent": "b__L_Thigh__",
+   "rest_local": {
+    "translation": [
+     0.5220018,
+     0.6189984,
+     -1e-07
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     -2.98e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0845493,
+     0.5058121,
+     0.6323637
+    ],
+    "rotation_xyzw": [
+     0.5026773,
+     -0.4973083,
+     -0.4840986,
+     0.515411
+    ]
+   }
+  },
+  {
+   "name": "b__L_outThighTarget_slot",
+   "fnv32": "0x54135682",
+   "parent": "b__L_Thigh__",
+   "rest_local": {
+    "translation": [
+     0.2408999,
+     -0.0179307,
+     -0.087244
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     7.5e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1620351,
+     0.7732775,
+     -0.01166
+    ],
+    "rotation_xyzw": [
+     0.5026588,
+     -0.4973271,
+     -0.4840794,
+     0.5154291
+    ]
+   }
+  },
+  {
+   "name": "b__L_ThighFrontTarget_slot",
+   "fnv32": "0xDAE21D5D",
+   "parent": "b__L_Thigh__",
+   "rest_local": {
+    "translation": [
+     0.2479802,
+     0.0842193,
+     -0.03493
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     0.0,
+     7.5e-06,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1099185,
+     0.7669402,
+     0.0906395
+    ],
+    "rotation_xyzw": [
+     0.5026588,
+     -0.4973271,
+     -0.4840794,
+     0.5154291
+    ]
+   }
+  },
+  {
+   "name": "b__R_Thigh__",
+   "fnv32": "0x83B1355C",
+   "parent": "b__Pelvis__",
+   "rest_local": {
+    "translation": [
+     0.111002,
+     0.0,
+     0.066
+    ],
+    "rotation_xyzw": [
+     -0.0002395,
+     -0.0183407,
+     0.0129419,
+     0.999748
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0660001,
+     1.011198,
+     -1e-07
+    ],
+    "rotation_xyzw": [
+     0.484113,
+     -0.5153956,
+     -0.5026932,
+     0.4972944
+    ]
+   }
+  },
+  {
+   "name": "b__R_Calf__",
+   "fnv32": "0x81B330DE",
+   "parent": "b__R_Thigh__",
+   "rest_local": {
+    "translation": [
+     0.4839989,
+     2.65e-05,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.0,
+     1e-07,
+     -0.039489,
+     0.99922
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0837463,
+     0.5276874,
+     0.0125553
+    ],
+    "rotation_xyzw": [
+     0.5040879,
+     -0.4958763,
+     -0.5219386,
+     0.4770556
+    ]
+   }
+  },
+  {
+   "name": "b__R_Foot__",
+   "fnv32": "0x37BB051C",
+   "parent": "b__R_Calf__",
+   "rest_local": {
+    "translation": [
+     0.419001,
+     6.7e-06,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -3e-07,
+     -5e-07,
+     0.4177335,
+     0.9085698
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0990928,
+     0.1095584,
+     -0.0096805
+    ],
+    "rotation_xyzw": [
+     0.2508545,
+     -0.6611126,
+     -0.2749359,
+     0.6514694
+    ]
+   }
+  },
+  {
+   "name": "b__R_Toe__",
+   "fnv32": "0xA6F3B078",
+   "parent": "b__R_Foot__",
+   "rest_local": {
+    "translation": [
+     0.159567,
+     2.8e-06,
+     1e-07
+    ],
+    "rotation_xyzw": [
+     2e-07,
+     -6e-07,
+     0.3718854,
+     0.9282787
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.103133,
+     -0.0005266,
+     0.1057604
+    ],
+    "rotation_xyzw": [
+     -0.0129952,
+     -0.7069863,
+     -0.0129452,
+     0.7069893
+    ]
+   }
+  },
+  {
+   "name": "b__R_frontCalfTarget_slot",
+   "fnv32": "0xE73D6C39",
+   "parent": "b__R_Calf__",
+   "rest_local": {
+    "translation": [
+     0.1408997,
+     0.0145522,
+     0.006987
+    ],
+    "rotation_xyzw": [
+     1.4e-06,
+     -0.0,
+     1.49e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0959175,
+     0.3865653,
+     0.0196074
+    ],
+    "rotation_xyzw": [
+     0.5040812,
+     -0.4958846,
+     -0.5219308,
+     0.4770627
+    ]
+   }
+  },
+  {
+   "name": "b__R_inCalfTarget_slot",
+   "fnv32": "0x0FF1BDD1",
+   "parent": "b__R_Calf__",
+   "rest_local": {
+    "translation": [
+     0.1459004,
+     -0.0250276,
+     -0.0401
+    ],
+    "rotation_xyzw": [
+     1.9e-06,
+     -0.0,
+     2.24e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0489684,
+     0.3819477,
+     -0.0201823
+    ],
+    "rotation_xyzw": [
+     0.5040777,
+     -0.4958886,
+     -0.5219271,
+     0.4770664
+    ]
+   }
+  },
+  {
+   "name": "b__R_KneeTarget_slot",
+   "fnv32": "0xDAB8292B",
+   "parent": "b__R_Calf__",
+   "rest_local": {
+    "translation": [
+     -6e-07,
+     0.04243,
+     -0.0005989
+    ],
+    "rotation_xyzw": [
+     8e-07,
+     -1e-07,
+     3e-07,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0832301,
+     0.5254152,
+     0.0549255
+    ],
+    "rotation_xyzw": [
+     0.5040881,
+     -0.495877,
+     -0.5219381,
+     0.4770554
+    ]
+   }
+  },
+  {
+   "name": "b__R_Skirt__",
+   "fnv32": "0x6A4806B5",
+   "parent": "b__R_Thigh__",
+   "rest_local": {
+    "translation": [
+     -1e-07,
+     0.0,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     2.49e-05,
+     0.0010013,
+     -0.0014924,
+     0.9999984
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0660001,
+     1.011198,
+     -1e-07
+    ],
+    "rotation_xyzw": [
+     0.4853972,
+     -0.5141869,
+     -0.502937,
+     0.4970473
+    ]
+   }
+  },
+  {
+   "name": "b__R_ThighTwist__",
+   "fnv32": "0xE723D915",
+   "parent": "b__R_Thigh__",
+   "rest_local": {
+    "translation": [
+     -1e-07,
+     0.0,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     -1e-07,
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0660001,
+     1.011198,
+     -1e-07
+    ],
+    "rotation_xyzw": [
+     0.484113,
+     -0.5153955,
+     -0.5026931,
+     0.4972945
+    ]
+   }
+  },
+  {
+   "name": "b__R_LegExportPole__",
+   "fnv32": "0xAEEB8FE0",
+   "parent": "b__R_Thigh__",
+   "rest_local": {
+    "translation": [
+     0.5219639,
+     0.6190284,
+     9e-07
+    ],
+    "rotation_xyzw": [
+     0.0,
+     -0.0,
+     2.98e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.0845489,
+     0.5057733,
+     0.6323326
+    ],
+    "rotation_xyzw": [
+     0.4840976,
+     -0.5154099,
+     -0.5026783,
+     0.4973094
+    ]
+   }
+  },
+  {
+   "name": "b__R_outThighTarget_slot",
+   "fnv32": "0x7507A630",
+   "parent": "b__R_Thigh__",
+   "rest_local": {
+    "translation": [
+     0.2409008,
+     -0.0179169,
+     0.087244
+    ],
+    "rotation_xyzw": [
+     3.7e-06,
+     0.0,
+     2.98e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.1620353,
+     0.7732763,
+     -0.0116746
+    ],
+    "rotation_xyzw": [
+     0.4840996,
+     -0.5154119,
+     -0.5026764,
+     0.4973075
+    ]
+   }
+  },
+  {
+   "name": "b__R_ThighFrontTarget_slot",
+   "fnv32": "0x3444D3BF",
+   "parent": "b__R_Thigh__",
+   "rest_local": {
+    "translation": [
+     0.2479752,
+     0.0842335,
+     0.0349301
+    ],
+    "rotation_xyzw": [
+     0.0,
+     0.0,
+     2.98e-05,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.1099186,
+     0.7669327,
+     0.0906245
+    ],
+    "rotation_xyzw": [
+     0.4840976,
+     -0.5154099,
+     -0.5026783,
+     0.4973094
+    ]
+   }
+  },
+  {
+   "name": "b__L_ThighTarget_slot",
+   "fnv32": "0xDA12AA46",
+   "parent": "b__Pelvis__",
+   "rest_local": {
+    "translation": [
+     0.1154501,
+     0.0,
+     -0.1719
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.1718999,
+     1.00675,
+     -0.0
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     -0.5,
+     -0.4999999,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__R_ThighTarget_slot",
+   "fnv32": "0x4A3FCA04",
+   "parent": "b__Pelvis__",
+   "rest_local": {
+    "translation": [
+     0.11545,
+     0.0,
+     0.1719
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     -0.1719001,
+     1.00675,
+     -1e-07
+    ],
+    "rotation_xyzw": [
+     0.5000001,
+     -0.5,
+     -0.4999999,
+     0.5
+    ]
+   }
+  },
+  {
+   "name": "b__R_Prop__",
+   "fnv32": "0x29AAA33F",
+   "parent": "b__ROOT__",
+   "rest_local": {
+    "translation": [
+     0.0,
+     -0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0,
+     -0.001,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -1e-07,
+     0.0,
+     1.0
+    ]
+   }
+  },
+  {
+   "name": "b__L_Prop__",
+   "fnv32": "0x60F8FA81",
+   "parent": "b__ROOT__",
+   "rest_local": {
+    "translation": [
+     0.0,
+     -0.0,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "rest_world_game": {
+    "translation": [
+     0.0,
+     -0.001,
+     0.0
+    ],
+    "rotation_xyzw": [
+     -0.0,
+     -1e-07,
+     0.0,
+     1.0
+    ]
+   }
+  }
+ ]
+}

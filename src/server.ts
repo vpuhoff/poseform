@@ -3,11 +3,12 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, resolve as absolute } from 'node:path'
+import { basename, dirname, extname, join, resolve as absolute } from 'node:path'
 import { z } from 'zod'
 import { PoseformApp } from './app.ts'
 import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, type Value } from './controls.ts'
 import { installModel, MIME } from './model-files.ts'
+import { buildSims4 } from './sims4.ts'
 import { describeClashes, describeEffects, describeEvaluation, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type RawPhoto, type Refined, type Resolved, type Skeleton } from './report.ts'
 import type { Page } from 'playwright'
 
@@ -17,7 +18,7 @@ const app = new PoseformApp(process.argv.includes('--headless') || process.env.P
 const server = new McpServer({ name: 'poseform', version: '0.1.0' }, {
   instructions: `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
-После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги.
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги. Готовую позу в игру Sims 4 переносит export_sims4.
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`,
@@ -414,6 +415,35 @@ server.registerTool('export', {
   else data = Buffer.from(await page.evaluate(() => window.__poseform.exportGlb()), 'base64')
   await write(file, data)
   return text(`Сохранено: ${file} (${Math.round(Buffer.byteLength(data) / 1024)} КБ)`)
+}))
+
+server.registerTool('export_sims4', {
+  title: 'Экспорт в Sims 4',
+  description: 'Собирает из текущей позы файл для Sims 4. Путь на .package — готовый мод: в редакторе персонажа (CAS) поза заменяет анимацию черты, встроен шаблон «Романтик» для мужчин. Путь на .clip — отдельный клип с заголовком .clipheader рядом; имя файла становится именем клипа. После сборки суставы в готовом файле сверяются с позой. Нужен Python 3.8+. Файлы кладутся только по указанному пути: в папку Mods игры сами не попадают.',
+  inputSchema: {
+    path: z.string().describe('.package или .clip'),
+    template: z.string().optional().describe('Свой клип-шаблон версии 14 с одним кадром на канал: другая черта или пол. Пакет заменит именно его анимацию'),
+    sex: z.enum(['m', 'f']).default('m').describe('Пол для встроенного шаблона .package; сейчас есть только m'),
+    mirror: z.boolean().optional().describe('Отразить позу. CAS показывает клип зеркально, поэтому для .package по умолчанию true, для .clip — false'),
+    overwrite: z.boolean().default(false),
+  },
+  annotations: { destructiveHint: true, openWorldHint: false },
+}, ({ path, template, sex, mirror, overwrite }) => app.run(async page => {
+  const ext = extname(path).toLowerCase(), kind = ext === '.package' ? 'package' : ext === '.clip' ? 'clip' : null
+  if (!kind) throw new Error('Имя файла должно заканчиваться на .package или .clip')
+  const name = basename(path, extname(path)), base = join(dirname(path), name)
+  if (kind === 'clip' && !/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`Имя файла станет именем клипа, в нём допустимы только латиница, цифры и _: ${name}`)
+  const targets: Record<string, string> = {}
+  for (const e of kind === 'package' ? ['.package'] : ['.clip', '.clipheader']) targets[e] = await checkTarget(e === ext ? path : base + e, e, overwrite)
+  const source = template && absolute(template)
+  if (source && !await stat(source).catch(() => null)) throw new Error(`Нет шаблона: ${source}`)
+  const reflected = mirror ?? kind === 'package', pose = await page.evaluate(() => window.__poseform.exportJson()) as string
+  const { files, report } = await buildSims4(pose, { kind, name, template: source || undefined, sex, mirror: reflected })
+  for (const [e, file] of Object.entries(targets)) await write(file, files[e])
+  return text([`Сохранено: ${Object.values(targets).join(', ')}`,
+    kind === 'package' ? `Заменяет в игре клип ${report.clip}. Положите файл в папку Mods; рядом не должно быть другого мода с тем же клипом.` : `Имя клипа: ${report.clip}.`,
+    `Каналов ${report.channels}, длительность ${report.seconds.toFixed(0)} с, отражение: ${reflected ? 'да' : 'нет'}.`,
+    `Проверка: суставы в готовом файле расходятся с позой не больше чем на ${report.worst_cm.toFixed(2)} см (${report.worst}).${report.worst_cm > 1 ? ' Это много: возможно, у модели другие пропорции, чем у взрослого Сима.' : ''}`].join('\n'))
 }))
 
 let closing = false

@@ -161,6 +161,29 @@ test('place_hand reaches, stays outside, changes one arm and is one step of hist
   await ok('reset_controls', { include_general: true })
 })
 
+test('export_sims4: a package and a clip with the pose, checked joint by joint', async () => {
+  await ok('set_controls', { values: { arm_L_lift: 30, knee_R_bend: 40 } })
+  const pack = join(dir, 's4', 'pose.package'), { text } = await ok('export_sims4', { path: pack })
+  assert.match(text, /a_CAS_trait_romantic_m_cockHeadAndSway_x/); assert.match(text, /отражение: да/)
+  assert.ok(Number(text.match(/на ([\d.]+) см/)![1]) < .1, text)
+  const bytes = await readFile(pack)
+  assert.equal(bytes.toString('latin1', 0, 4), 'DBPF'); assert.equal(bytes.readUInt32LE(36), 2) // CLIP and CLIP_HEADER
+  await fails('export_sims4', { path: pack }, /уже есть/)
+
+  await ok('export_sims4', { path: join(dir, 'a_my_pose.clip') })
+  const clip = await readFile(join(dir, 'a_my_pose.clip'))
+  assert.equal(clip.readUInt32LE(0), 14); assert.ok(clip.includes('a_my_pose')); await readFile(join(dir, 'a_my_pose.clipheader'))
+  // The author's own clip can serve as a template: the package then replaces that animation.
+  assert.match((await ok('export_sims4', { path: join(dir, 'own.package'), template: join(dir, 'a_my_pose.clip') })).text, /клип a_my_pose\./)
+
+  await fails('export_sims4', { path: join(dir, 'поза.clip') }, /латиница/); await fails('export_sims4', { path: join(dir, 'x.glb') }, /\.package или \.clip/)
+  await fails('export_sims4', { path: join(dir, 'f.package'), sex: 'f' }, /нет шаблона .* template/)
+  await fails('export_sims4', { path: join(dir, 'f.package'), template: join(dir, 'none.clip') }, /Нет шаблона/)
+  await writeFile(join(dir, 'bad.clip'), Buffer.alloc(200)); await fails('export_sims4', { path: join(dir, 'f.package'), template: join(dir, 'bad.clip') }, /версия клипа 14/)
+  await assert.rejects(readFile(join(dir, 'f.package')))
+  await ok('reset_controls', { include_general: true })
+})
+
 test('comparing needs photos', async () => {
   await fails('evaluate_reference', {}, /Сначала вызовите load_reference/); await fails('compare_reference', {}, /load_reference/); await fails('refine_to_reference', { region: 'arm', side: 'L' }, /load_reference/)
   await fails('evaluate_reference', { yaws: [0] }, /вместе с path/)
