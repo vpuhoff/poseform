@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "poseform": { "command": "node", "args": ["${CLAUDE_PROJECT_DIR:-.}/src/server.ts"] }
+  }
+}

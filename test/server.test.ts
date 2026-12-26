@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import { PoseformApp } from '../src/app.ts'
+import { connect } from './client.ts'
+import { box, png } from './dae.ts'
+
+let s: Awaited<ReturnType<typeof connect>>, dir: string
+before(async () => { s = await connect(); dir = await mkdtemp(join(tmpdir(), 'poseform-')) })
+after(async () => { await s.client.close(); await rm(dir, { recursive: true }) })
+const ok = async (name: string, args = {}) => { const r = await s.call(name, args); assert.equal(r.error, false, r.text); return r }
+const fails = async (name: string, args: object, match: RegExp) => { const r = await s.call(name, args as any); assert.equal(r.error, true, r.text); assert.match(r.text, match) }
+const state = async () => JSON.parse((await ok('get_state')).text.replace('Изменено: ', ''))
+
+test('every slider can be set to both ends', async () => {
+  const list = (await ok('list_controls')).text
+  const found = [...list.matchAll(/^(\S+): .*?, (-?\d+)\.\.(-?\d+)/gm)].map(m => ({ id: m[1].replace('{L|R|both}', 'both'), min: +m[2], max: +m[3] }))
+  const ids = found.flatMap(f => f.id.includes('_both_') ? [f.id, f.id] : [f.id])
+  assert.equal(ids.length, 219) // 216 body-part controls + body, hands, face
+  for (const end of ['min', 'max'] as const) await ok('set_controls', { values: Object.fromEntries(found.map(f => [f.id, f[end]])) })
+  await ok('reset_controls', { include_general: true })
+  assert.deepEqual(await state(), {})
+})
+
+test('invalid changes are atomic', async () => {
+  await fails('set_controls', { values: { arm_L_lift: 20, arm_L_nope: 1 } }, /arm_L_nope: нет такого/)
+  await fails('set_controls', { values: { arm_L_lift: 20, elbow_L_bend: 999 } }, /вне диапазона/)
+  await fails('set_controls', { values: { constructor: 1 } }, /нет такого/)
+  assert.deepEqual(await state(), {})
+})
+
+test('both sides, relative, reset one side, history', async () => {
+  await ok('set_controls', { values: { arm_both_lift: 30, sex: 'male' } })
+  await ok('set_controls', { values: { arm_L_lift: -10 }, relative: true })
+  assert.deepEqual(await state(), { sex: 'male', arm_L_lift: 20, arm_R_lift: 30 })
+  await ok('reset_controls', { region: 'arm', side: 'L' })
+  assert.deepEqual(await state(), { sex: 'male', arm_R_lift: 30 })
+  await ok('history', { action: 'undo', steps: 3 })
+  assert.deepEqual(await state(), {})
+  await ok('history', { action: 'redo', steps: 3 })
+  assert.deepEqual(await state(), { sex: 'male', arm_R_lift: 30 })
+  await ok('history', { action: 'undo', steps: 3 })
+})
+
+test('render is repeatable, differs by angle and does not change state', async () => {
+  const a = await ok('render', { views: ['front'] }), b = await ok('render', { views: ['front'] }), c = await ok('render', { views: ['back'], skeleton: true })
+  assert.equal(a.image, b.image)
+  assert.notEqual(a.image, c.image)
+  assert.deepEqual(await state(), {})
+  await fails('render', { focus: { region: 'tail' } }, /Нет части тела/)
+})
+
+test('save, load, export, overwrite protection', async () => {
+  const pose = join(dir, 'pose.json')
+  await ok('set_controls', { values: { knee_R_bend: 70 } })
+  await ok('get_state', { path: pose })
+  await fails('get_state', { path: pose }, /уже есть/)
+  await ok('reset_controls')
+  await ok('load_state', { path: pose })
+  assert.deepEqual(await state(), { knee_R_bend: 70 })
+  await writeFile(join(dir, 'bad.json'), '{"state":{"body":5000},"pose":null}')
+  await fails('load_state', { path: join(dir, 'bad.json') }, /вне диапазона/)
+  assert.deepEqual(await state(), { knee_R_bend: 70 })
+  await ok('export', { format: 'glb', path: join(dir, 'a.glb') })
+  const glb = await readFile(join(dir, 'a.glb'))
+  assert.equal(glb.toString('latin1', 0, 4), 'glTF'); assert.equal(glb.readUInt32LE(8), glb.length)
+  await ok('export', { format: 'png', path: join(dir, 'a.png') })
+  const png = await readFile(join(dir, 'a.png'))
+  assert.equal(png.readUInt32BE(16), 1536); assert.equal(png.readUInt32BE(20), 2048)
+  await fails('export', { format: 'png', path: join(dir, 'a.txt') }, /\.png/)
+})
+
+test('the male model is Mortimer Goth from models/, without load_model', async () => {
+  const count = async (sex: string) => {
+    const file = join(dir, `${sex}.glb`)
+    await ok('set_controls', { values: { sex } }); await ok('export', { format: 'glb', path: file })
+    const data = await readFile(file), json = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)))
+    assert.equal(json.images.length, 1)
+    return json.accessors[0].count
+  }
+  await ok('reset_controls', { include_general: true })
+  assert.equal(await count('male'), 20094)
+  assert.notEqual(await count('female'), 20094)
+  assert.deepEqual(await state(), {})
+})
+
+test('custom model: textures beside the file, pose kept, export, way back', async () => {
+  const pose = join(dir, 'rest.json'), glb = join(dir, 'custom.glb'), folder = join(dir, 'model')
+  await ok('reset_controls', { include_general: true })
+  await fails('set_controls', { values: { sex: 'custom' } }, /сначала load_model/)
+  await ok('set_controls', { values: { elbow_L_bend: 40 } })
+  await ok('get_state', { path: pose })
+  const bones = JSON.parse(await readFile(pose, 'utf8')).bones.map((b: any) => b.name)
+  await mkdir(folder)
+  await writeFile(join(folder, 'Hero.dae'), box(bones))
+  await writeFile(join(folder, 'holiday.png'), png) // unrelated: must not become a texture
+  const bare = (await ok('load_model', { path: folder })).text
+  assert.match(bare, /Текстуры: нет/); assert.match(bare, /Hero_diffuse\.png/)
+  await writeFile(join(folder, 'Hero_diffuse.png'), png); await writeFile(join(folder, 'Hero_normal.png'), png)
+  const r = (await ok('load_model', { path: join(folder, 'Hero.dae') })).text
+  assert.match(r, /рост 1\.80 м, вершин 24\./) // centimetres and Z up in the file
+  assert.match(r, /diffuse — Hero_diffuse\.png, normal — Hero_normal\.png/); assert.match(r, /Не найдены текстуры: блики/)
+  assert.deepEqual(await state(), { sex: 'custom', elbow_L_bend: 40 })
+  const own = await ok('render', { views: ['front'] })
+  await ok('export', { format: 'glb', path: glb })
+  const data = await readFile(glb), json = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)))
+  assert.equal(json.accessors[0].count, 24); assert.equal(json.images.length, 1)
+  await ok('load_state', { path: pose })
+  assert.equal((await state()).sex, 'custom')
+  await ok('set_controls', { values: { sex: 'female' } })
+  assert.notEqual((await ok('render', { views: ['front'] })).image, own.image)
+  await ok('set_controls', { values: { sex: 'custom' } })
+  assert.equal((await ok('render', { views: ['front'] })).image, own.image)
+})
+
+test('custom model: a bad file changes nothing', async () => {
+  const bad = join(dir, 'bad.dae'), before = await state()
+  await writeFile(bad, 'nonsense'); await fails('load_model', { path: bad }, /не корректный XML/)
+  await writeFile(bad, box(['Spine', 'Head'])); await fails('load_model', { path: bad }, /не похож на риг Sims 4/)
+  await fails('load_model', { path: join(dir, 'model'), textures: { diffuse: bad } }, /нужен PNG/)
+  assert.deepEqual(await state(), before)
+})
+
+test('custom model: button and drag-and-drop in the window', async () => {
+  const app = new PoseformApp(true)
+  try {
+    await app.run(async page => {
+      const folder = join(dir, 'model'), card = page.locator('[data-sex="2"]')
+      await page.setInputFiles('#modelFile', join(folder, 'Hero.dae'))
+      await card.waitFor()
+      assert.match(await page.locator('#modelHint').innerText(), /Не хватает текстур/)
+      await page.setInputFiles('#modelFile', [join(folder, 'Hero_diffuse.png')])
+      await page.waitForFunction(() => !document.getElementById('modelHint')!.textContent!.includes('Hero_diffuse'))
+      await page.click('[data-sex="0"]'); assert.equal(await card.getAttribute('aria-pressed'), 'false')
+      const dae = await readFile(join(folder, 'Hero.dae'), 'utf8')
+      await page.evaluate(text => {
+        const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File([text], 'Dropped.dae'))
+        document.getElementById('view')!.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+      }, dae)
+      await card.filter({ hasText: 'Dropped' }).waitFor()
+      assert.equal(await card.getAttribute('aria-pressed'), 'true')
+    })
+  } finally { await app.close() }
+})
+
+test('load_state trusts the bones of a file whose own points give another pose', async () => {
+  const a = join(dir, 'own.json'), b = join(dir, 'foreign.json'), c = join(dir, 'again.json')
+  const bonesOf = async (f: string) => JSON.parse(await readFile(f, 'utf8')).bones
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'female', root__y: 150, knee_L_bend: 60 } })
+  await ok('get_state', { path: a })
+  assert.doesNotMatch((await ok('load_state', { path: a })).text, /готовых поворотов/)
+  const file = JSON.parse(await readFile(a, 'utf8'))
+  file.state.root__y = file.state.knee_L_bend = 0 // the turn is now only in the bones
+  await writeFile(b, JSON.stringify(file))
+  assert.match((await ok('load_state', { path: b })).text, /готовых поворотов/)
+  for (const target of [c, join(dir, 'third.json')]) {
+    await ok('get_state', { path: target })
+    const want = await bonesOf(a), got = await bonesOf(target)
+    want.forEach((w: any, i: number) => assert.ok(Math.abs(w.rotation.reduce((s: number, q: number, k: number) => s + q * got[i].rotation[k], 0)) > .9999, w.name))
+    await ok('load_state', { path: target }) // a re-saved file keeps the pose
+  }
+})

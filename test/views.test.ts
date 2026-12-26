@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { PoseformApp } from '../src/app.ts'
+import { connect } from './client.ts'
+import { png } from './dae.ts'
+
+// A pose in model axes (x to the person's left, y up, z forward), MediaPipe joint numbers.
+const BODY: Record<number, number[]> = {
+  0: [.02, .62, .12], 11: [.18, .45, 0], 12: [-.18, .47, .03], 13: [.25, .3, .24], 14: [-.42, .4, -.1], 15: [.12, .35, .47], 16: [-.5, .64, -.02],
+  17: [.08, .36, .56], 18: [-.53, .73, -.03], 19: [.1, .41, .56], 20: [-.48, .73, .02], 23: [.1, 0, 0], 24: [-.1, 0, .02],
+  25: [.14, -.38, .18], 26: [-.12, -.42, .02], 27: [.13, -.75, -.02], 28: [-.13, -.84, -.02], 31: [.15, -.8, .13], 32: [-.15, -.88, .13],
+}
+/** What the detector returns for a camera at this angle: the picture is exact, the depth is flattened. */
+function photo(yaw: number, flatten = .5, hidden: number[] = []) {
+  const c = Math.cos(yaw * Math.PI / 180), s = Math.sin(yaw * Math.PI / 180)
+  const seen = Object.fromEntries(Object.entries(BODY).map(([i, [x, y, z]]) => [i, [x * c - z * s, y, x * s + z * c]]))
+  return {
+    landmarks: [Array.from({ length: 33 }, (_, i) => ({ x: .5 + (seen[i]?.[0] ?? 0) / 3, y: .5 - (seen[i]?.[1] ?? 0) / 3, z: 0, visibility: seen[i] && !hidden.includes(i) ? 1 : 0 }))],
+    worldLandmarks: [Array.from({ length: 33 }, (_, i) => ({ x: seen[i]?.[0] ?? 0, y: -(seen[i]?.[1] ?? 0), z: -(seen[i]?.[2] ?? 0) * flatten }))],
+  }
+}
+
+const app = new PoseformApp(true)
+let s: Awaited<ReturnType<typeof connect>>
+before(async () => { s = await connect() })
+after(async () => { await app.close(); await s.client.close() })
+
+/** Runs reference() with the detector replaced by prepared answers, one per photo; needs no network. */
+const recognise = (photos: (ReturnType<typeof photo> | null)[], transfer = true) => app.run(page => page.evaluate(async ([photos, data, transfer]) => {
+  const w = window as any, original = w.detector, files = photos.map((_, i) => ({ data, mime: 'image/png', name: `${i}.png` }))
+  let next = photos.length // photos are read from last to first
+  w.detector = async (which: string) => ({ detect: () => which === 'Pose' && photos[--next] || { landmarks: [] } })
+  try {
+    const before = w.__poseform.snapshot().pose, result = await w.__poseform.reference(files, transfer), pose = w.__poseform.snapshot().pose
+    w.__poseform.history(-1, 1)
+    return { result, pose, changed: JSON.stringify(before) !== JSON.stringify(pose), undone: JSON.stringify(before) === JSON.stringify(w.__poseform.snapshot().pose) }
+  } finally { w.detector = original }
+}, [photos, png.toString('base64'), transfer] as const))
+
+/** Largest angle between the bones of the pose and the true ones. */
+function error(world: number[][]) {
+  const pairs = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31]]
+  return Math.max(...pairs.map(([a, b]) => {
+    const u = BODY[b].map((v, i) => v - BODY[a][i]), v = world[b].map((v, i) => (v - world[a][i]) * (i ? -1 : 1))
+    return Math.acos(Math.min(1, u.reduce((sum, x, i) => sum + x * v[i], 0) / Math.hypot(...u) / Math.hypot(...v))) * 180 / Math.PI
+  }))
+}
+
+test('several photos restore the depth one photo loses, in the frame of the first', async () => {
+  const one = await recognise([photo(0)]), many = await recognise([photo(0), photo(80), photo(-50)])
+  assert.ok(error(one.pose.world) > 12, `one photo: ${error(one.pose.world)}`)
+  assert.ok(error(many.pose.world) < 6, `three photos: ${error(many.pose.world)}`)
+  const angles = many.result.photos.map((p: any) => p.view.yaw)
+  ;[0, 80, -50].forEach((yaw, i) => assert.ok(Math.abs(angles[i] - yaw) < 10, `${angles}`))
+  assert.ok(many.changed && many.undone) // one step of history
+})
+
+test('a joint hidden on one photo is taken from another', async () => {
+  const { pose } = await recognise([photo(0, .5, [15, 17, 19]), photo(70), photo(-60)])
+  assert.ok(error(pose.world) < 8, `${error(pose.world)}`)
+})
+
+test('a photo without a person is skipped and reported; without any, nothing changes', async () => {
+  const some = await recognise([photo(0), null])
+  assert.deepEqual(some.result.photos.map((p: any) => p.recognised), [true, false]); assert.ok(some.changed)
+  const none = await recognise([null, null])
+  assert.equal(none.result.transferred, false); assert.equal(none.changed, false)
+  const look = await recognise([photo(0), photo(90)], false)
+  assert.equal(look.result.transferred, false); assert.equal(look.changed, false)
+})
+
+test('a face and a hand too small for the whole photo are found on an enlarged part', async () => {
+  const r = await app.run(page => page.evaluate(async ([data, pose]) => {
+    const w = window as any, original = w.detector, at = (x: number, y: number) => ({ x, y, z: 0 })
+    // Both are missed on the photo itself, which is 2×2 here, and found in the middle of any enlarged part.
+    w.detector = async (which: string) => ({ detect: (image: HTMLCanvasElement) => which === 'Pose' ? pose : image.width < 700 ? { landmarks: [], worldLandmarks: [], faceLandmarks: [] }
+      : which === 'Hand' ? { landmarks: [Array(21).fill(at(.5, .5))], worldLandmarks: [Array.from({ length: 21 }, (_, i) => at((i % 4) * .03 + .01 * i, i * i * .001))] }
+      : { faceLandmarks: [Array.from({ length: 478 }, (_, i) => i === 33 ? at(.4, .45) : i === 263 ? at(.6, .45) : i === 152 ? at(.5, .7) : at(.5, .5))], faceBlendshapes: [{ categories: [{ categoryName: 'jawOpen', score: .7 }] }] } })
+    try {
+      await w.__poseform.reference([{ data, mime: 'image/png', name: 'a.png' }], true)
+      const { left, left2, right2, points, expr } = w.__poseform.snapshot().pose
+      w.__poseform.history(-1, 1)
+      return { left: !!left, left2, right2, points, expr }
+    } finally { w.detector = original }
+  }, [png.toString('base64'), photo(0)] as const))
+  assert.equal(r.expr.jawOpen, .7)
+  const near = (a: number[], b: number[]) => a.slice(0, 2).forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-6, `${a} ${b}`))
+  near(r.left2[0], r.points[15]); near(r.right2[0], r.points[16]) // mapped back to the whole photo
+})
+
+test('load_reference checks every file before starting', async () => {
+  const r = await s.call('load_reference', { path: ['a.jpg', 'b.gif'] })
+  assert.equal(r.error, true); assert.match(r.text, /b\.gif: нужен JPG/)
+})

@@ -1,0 +1,228 @@
+// Runs inside the Poseform page as a classic script, so it sees the app's own
+// top-level bindings (state, camera, regions, edit, paint, ...). Poseform.html stays unmodified.
+// Every function that touches the camera is synchronous: the user never sees an intermediate frame.
+window.__poseform = (() => {
+  const GENERAL = {
+    body: ['Тело', 0, 100, '%'], hands: ['Кисти и пальцы', 0, 100, '%'], face: ['Мимика', 0, 100, '%'],
+  }
+  const FLAGS = { mirror: 'Отразить позу', texture: 'Текстуры', bones: 'Скелет' }
+  const clone = v => structuredClone(v)
+
+  function controls() {
+    const list = Object.entries(GENERAL).map(([id, [label, min, max, unit]]) =>
+      ({ id, label, min, max, unit, type: 'number', group: 'general', region: 'general', side: '' }))
+    for (const [id, label] of Object.entries(FLAGS)) list.push({ id, label, type: 'boolean', group: 'general', region: 'general', side: '' })
+    list.push({ id: 'sex', label: 'Модель', type: 'sex', options: ['female', 'male', ...(__models.available() ? ['custom'] : [])], group: 'general', region: 'general', side: '' })
+    for (const r of regions) for (const [side, fields] of Object.entries(r.configs)) for (const f of fields)
+      list.push({ id: f.id, key: f.key, label: f.label, min: f.min, max: f.max, unit: f.unit, type: 'number', group: r.group, region: r.id, regionTitle: r.title, side })
+    return list.map(c => ({ ...c, value: state[c.id], default: defaults[c.id] }))
+  }
+
+  // pose.bones holds finished absolute rotations from a file; they replace what the solver derived from the photo points.
+  const solverAdjust = localAdjust
+  localAdjust = function (rot, moves) {
+    if (pose?.bones) for (const b of rig) {
+      const name = state.mirror ? b.name.replace(/(^|_)([LR])_/, (_, a, s) => a + (s === 'L' ? 'R_' : 'L_')) : b.name
+      const q = pose.bones[name]
+      if (!q) continue
+      const finger = digits.some(d => b.name.slice(2).startsWith(d))
+      rot[b.name] = blend(I, state.mirror ? [q[0], -q[1], -q[2], q[3]] : q, (finger ? state.hands : state.body) / 100)
+    }
+    solverAdjust(rot, moves)
+  }
+
+  /**
+   * Loads a saved pose. Other programs write this format with their own solver, so the bones in the file
+   * can differ from what the points give here. Then the bones win: they are the pose the author saw.
+   */
+  function load(nextState, nextPose, bones, sex) {
+    const before = snapshot(), known = bones.filter(b => B[b.name])
+    if (known.length && !nextPose?.bones) {
+      let worst = 0
+      try {
+        // Compare on the model the file was saved with: proportions change the solver's result.
+        Object.assign(state, nextState, { sex }); pose = nextPose; solve()
+        const main = /^(ROOT_bind|Pelvis|Spine\d|Neck|Head|[LR]_(UpperArm|Forearm|Hand|Thigh|Calf|Foot))$/
+        for (const b of known) if (main.test(b.name)) worst = Math.max(worst, 2 * Math.acos(Math.min(1, Math.abs(dot(unit(b.rotation), unit(B[b.name].q))))) * 180 / Math.PI)
+      } finally { Object.assign(state, before.state); pose = before.pose }
+      if (worst > 15) {
+        // The rotations already include the corrections and mirroring, so those start from zero.
+        apply({ ...nextState, ...offsetDefaults, body: 100, hands: 100, mirror: false }, { ...nextPose, bones: Object.fromEntries(known.map(b => [b.name, unit(b.rotation)])) })
+        return Math.round(worst)
+      }
+    }
+    apply(nextState, nextPose)
+    return 0
+  }
+
+  const snapshot = () => clone({ state, pose })
+
+  // Apply atomically: a pose the solver cannot digest must not leave the app broken.
+  function apply(nextState, nextPose) {
+    const before = snapshot()
+    try {
+      Object.assign(state, nextState)
+      if (nextPose !== undefined) pose = nextPose
+      render()
+      if (!drawData.every(Number.isFinite)) throw Error('поза даёт некорректную геометрию')
+      record()
+    } catch (e) {
+      Object.assign(state, before.state); pose = before.pose; render()
+      throw e
+    }
+  }
+
+  function history(direction, steps) {
+    let moved = 0
+    while (moved < steps && stack[cursor + direction]) { restore(direction); moved++ }
+    return { moved, canUndo: cursor > 0, canRedo: cursor < stack.length - 1 }
+  }
+
+  function capture(o) {
+    const RADIANS = Math.PI / 180
+    const el = $('scene'), saved = { camera: { ...camera }, bones: state.bones, texture: state.texture, tracked }
+    const dpr = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio')
+    // Lay out at a fixed logical height so framing does not depend on the output size or the window.
+    const logicalH = 900, logicalW = logicalH * o.width / o.height
+    const columns = Math.min(o.columns, o.views.length), rows = Math.ceil(o.views.length / columns)
+    const out = document.createElement('canvas')
+    out.width = o.width * columns; out.height = o.height * rows
+    const g = out.getContext('2d')
+    try {
+      Object.defineProperty(el, 'clientWidth', { value: logicalW, configurable: true })
+      Object.defineProperty(el, 'clientHeight', { value: logicalH, configurable: true })
+      Object.defineProperty(window, 'devicePixelRatio', { value: o.height / logicalH, configurable: true })
+      if (o.skeleton !== undefined) state.bones = o.skeleton
+      if (o.textures !== undefined) state.texture = o.textures
+      let zoomBase = 1
+      tracked = null
+      if (o.focus) {
+        const r = regions.find(r => r.id === o.focus.region)
+        const sides = r.paired ? (o.focus.side === 'both' ? ['L', 'R'] : [o.focus.side]) : ['']
+        const close = r.group === 'Пальцы' || r.group === faceGroup
+        zoomBase = close ? 6 : r.id === 'root' ? 1 : ['head', 'neck', 'palm', 'foot', 'toes'].includes(r.id) ? 4 : 2
+        if (sides.length > 1 && r.group !== faceGroup) zoomBase = 1.32
+        tracked = { anchors: sides.map(s => (s ? s + '_' : '') + r.anchor), close }
+      }
+      o.views.forEach((v, i) => {
+        Object.assign(camera, { yaw: v.yaw * RADIANS, pitch: v.pitch * RADIANS, zoom: zoomBase * o.zoom, dx: 0, dy: 0, grid: o.grid })
+        paint()
+        const x = i % columns * o.width, y = Math.floor(i / columns) * o.height
+        g.save(); g.beginPath(); g.rect(x, y, o.width, o.height); g.clip()
+        if (o.background) { g.fillStyle = o.background; g.fillRect(x, y, o.width, o.height) }
+        for (const id of o.background ? ['floor', 'scene', 'overlay'] : ['scene', 'overlay']) g.drawImage($(id), x, y, o.width, o.height)
+        if (o.labels) {
+          g.font = '600 15px sans-serif'; g.fillStyle = '#000a'
+          g.fillRect(x + 8, y + 8, g.measureText(v.label).width + 16, 26)
+          g.fillStyle = '#fff'; g.fillText(v.label, x + 16, y + 26)
+        }
+        g.restore()
+      })
+    } finally {
+      delete el.clientWidth; delete el.clientHeight
+      if (dpr) Object.defineProperty(window, 'devicePixelRatio', dpr); else delete window.devicePixelRatio
+      Object.assign(camera, saved.camera); state.bones = saved.bones; state.texture = saved.texture; tracked = saved.tracked
+      paint()
+    }
+    return { data: out.toDataURL(o.mime, .9).split(',')[1], width: out.width, height: out.height }
+  }
+
+  async function base64(blob) {
+    const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob) })
+    return url.slice(url.indexOf(',') + 1)
+  }
+
+  // glb() hands its result to the global save(), which would start a browser download.
+  async function exportGlb() {
+    const original = window.save
+    let blob
+    window.save = b => { blob = b }
+    try { await glb() } finally { window.save = original }
+    return base64(blob)
+  }
+
+  const exportJson = () => JSON.stringify({ state, pose, axes: 'Y up, Z forward',
+    bones: rig.map(b => ({ name: b.name, parent: b.parent, position: sub(b.pos, [0, ground, 0]), rotation: b.q })) }, null, 2)
+
+  /**
+   * Looks again at a square part of the photo, enlarged: the detectors miss faces and hands that are small
+   * in a full-length shot. x, y are fractions of the photo, size is a fraction of its height.
+   */
+  function closer(engine, x, y, size) {
+    const img = $('ref'), w = img.naturalWidth, h = img.naturalHeight, side = size * h, left = x * w - side / 2, top = y * h - side / 2
+    const part = document.createElement('canvas'), g = part.getContext('2d')
+    part.width = part.height = 768
+    g.fillStyle = '#888'; g.fillRect(0, 0, 768, 768); g.imageSmoothingQuality = 'high'
+    g.drawImage(img, -left * 768 / side, -top * 768 / side, w * 768 / side, h * 768 / side)
+    const whole = list => list?.map(points => points.map(p => ({ ...p, x: (left + p.x * side) / w, y: (top + p.y * side) / h, z: p.z * side / w })))
+    const r = engine.detect(part)
+    return { ...r, landmarks: whole(r.landmarks), faceLandmarks: whole(r.faceLandmarks) }
+  }
+
+  async function recognise({ data, mime, name }) {
+    const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0)), before = $('ref').src
+    const original = detector
+    let body // the joints with their visibility, which analyze() drops
+    const seen = i => body?.[i]?.visibility > .3
+    /** Distance as a fraction of the height of the photo. */
+    const apart = (a, b) => Math.hypot((a.x - b.x) * $('ref').naturalWidth / $('ref').naturalHeight, a.y - b.y)
+    const looks = {
+      Pose(engine, image) {
+        const r = engine.detect(image)
+        body = r.landmarks?.[0]
+        return r
+      },
+      Face(engine, image) {
+        const r = engine.detect(image)
+        if (r.faceLandmarks?.length || !seen(0) || !seen(11) || !seen(12)) return r
+        const neck = apart(body[0], { x: (body[11].x + body[12].x) / 2, y: (body[11].y + body[12].y) / 2 })
+        for (const scale of [2.2, 1.6, 3]) {
+          const near = closer(engine, body[0].x, body[0].y, neck * scale)
+          if (near.faceLandmarks?.length) return near
+        }
+        return r
+      },
+      Hand(engine, image) {
+        const r = engine.detect(image), landmarks = [...r.landmarks ?? []], worldLandmarks = [...r.worldLandmarks ?? []]
+        for (const [wrist, elbow] of [[15, 13], [16, 14]]) {
+          if (landmarks.length > 1 || !seen(wrist) || !seen(elbow)) continue
+          const arm = Math.max(.05, apart(body[wrist], body[elbow])), here = p => apart(p[0], body[wrist]) < arm * .35
+          if (landmarks.some(here)) continue
+          const near = closer(engine, body[wrist].x, body[wrist].y, arm * 1.8), i = near.landmarks?.findIndex(here) ?? -1
+          if (i >= 0) { landmarks.push(near.landmarks[i]); worldLandmarks.push(near.worldLandmarks[i]) }
+        }
+        return { ...r, landmarks, worldLandmarks }
+      },
+    }
+    detector = async which => {
+      const engine = await original(which)
+      return { detect: image => looks[which](engine, image) }
+    }
+    try { await pick(new File([bytes], name, { type: mime })) } finally { detector = original }
+    if ($('ref').src === before) throw Error(`Приложение не смогло открыть изображение ${name}`)
+    // On failure analyze() substitutes the demo skeleton, which has no detector output.
+    const recognised = !!refData && !!(refData.world || refData.left || refData.right || refData.expr)
+    return { name, recognised, message: $('feedback').textContent, data: clone(refData), visibility: body?.map(p => p.visibility ?? 1) }
+  }
+
+  /** One photo is used as it is; several are merged into one pose in the frame of the first. */
+  async function reference(files, transfer) {
+    const photos = []
+    // In reverse, so that the first photo is the one left in the window.
+    for (const file of [...files].reverse()) photos.unshift(await recognise(file))
+    const good = photos.filter(p => p.recognised)
+    const report = photos.map(({ name, recognised, message }) => ({ name, recognised, message }))
+    if (!good.length) return { photos: report, transferred: false }
+    let result = good[0].data
+    if (files.length > 1) {
+      const merged = __views.merge(good)
+      result = merged.pose
+      merged.views.forEach((v, i) => { report[photos.indexOf(good[i])].view = v })
+    }
+    if (transfer) apply({}, clone(result))
+    return { photos: report, transferred: transfer }
+  }
+
+  return { controls, snapshot, apply, load, history, capture, exportGlb, exportJson, reference,
+    defaults: () => clone(defaults), regions: () => regions.map(r => ({ id: r.id, title: r.title, group: r.group, paired: r.paired })) }
+})()
