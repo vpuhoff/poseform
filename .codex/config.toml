@@ -1,0 +1,7 @@
+# Codex читает этот файл только в доверенном проекте.
+[mcp_servers.poseform]
+command = "node"
+args = ["src/server.ts"]
+cwd = "."
+startup_timeout_sec = 20
+tool_timeout_sec = 180

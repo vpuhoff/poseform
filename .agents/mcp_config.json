@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "poseform": {
+      "command": "node",
+      "args": ["src/server.ts"],
+      "cwd": ".",
+      "timeoutSeconds": 300
+    }
+  }
+}

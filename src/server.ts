@@ -7,6 +7,7 @@ import { basename, dirname, extname, join, resolve as absolute } from 'node:path
 import { z } from 'zod'
 import { PoseformApp } from './app.ts'
 import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, type Value } from './controls.ts'
+import { readBlend } from './blender.ts'
 import { installModel, MIME } from './model-files.ts'
 import { buildSims4 } from './sims4.ts'
 import { describeClashes, describeEffects, describeEvaluation, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type RawPhoto, type Refined, type Resolved, type Skeleton } from './report.ts'
@@ -18,7 +19,7 @@ const app = new PoseformApp(process.argv.includes('--headless') || process.env.P
 const server = new McpServer({ name: 'poseform', version: '0.1.0' }, {
   instructions: `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
-После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги. Готовую позу в игру Sims 4 переносит export_sims4.
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги. Позу с рига Sims 4 в .blend загружает load_blend. Готовую позу в игру Sims 4 переносит export_sims4.
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`,
@@ -208,6 +209,25 @@ const poseSchema = z.object({
 const fileSchema = z.object({ state: z.record(z.string(), z.union([z.number(), z.boolean()])), pose: poseSchema,
   bones: z.array(z.object({ name: z.string(), rotation: quaternion })).default([]) })
 
+async function applyPoseFile(page: Page, path: string, data: z.infer<typeof fileSchema>, keepSex = false) {
+  const controls = await getControls(page)
+  const values: Record<string, Value> = { ...data.state }
+  if (keepSex) values.sex = show(controls.find(c => c.id === 'sex')!)
+  else if ('sex' in values) values.sex = SEX[Number(values.sex)] ?? 'неизвестно'
+  // The pose does not contain the model itself.
+  const absent = values.sex === 'custom' && !controls.find(c => c.id === 'sex')!.options!.includes('custom')
+  if (absent) values.sex = 'female'
+  // A pose made on a built-in model is meant for whatever model is on screen: do not take the user's own one away.
+  const own = controls.find(c => c.id === 'sex')!.value === SEX.indexOf('custom')
+  if (own) values.sex = 'custom'
+  const defaults: Record<string, number | boolean> = await page.evaluate(() => window.__poseform.defaults())
+  if (data.pose) data.pose.source = { ...data.pose.source, file: basename(path) }
+  const next = { ...defaults, ...resolve(controls, values) }, saved = Number(data.state.sex)
+  const differs: number = await page.evaluate(([s, p, b, sex]) => window.__poseform.load(s, p, b, sex),
+    [next, data.pose, data.bones, !keepSex && (saved === 0 || saved === 1) ? saved : next.sex] as const)
+  return `Загружено. Изменено относительно умолчаний: ${json(changed(await getControls(page)))}${absent ? '\nПоза сохранена со своей моделью, она сейчас не загружена: показана встроенная. Загрузите модель через load_model, поза останется.' : ''}${differs ? `\nПоза взята из готовых поворотов костей: по точкам фото здесь получилось бы иначе (до ${differs}°). Правки из файла уже в неё входят, регуляторы начинаются с нуля.` : ''}`
+}
+
 server.registerTool('load_state', {
   title: 'Загрузить позу',
   description: 'Загружает .json, сохранённый через get_state, export или кнопку экспорта в приложении. Заменяет текущую позу; отменяется через history. Своя модель из load_model остаётся на экране.',
@@ -216,22 +236,34 @@ server.registerTool('load_state', {
 }, ({ path }) => app.run(async page => {
   const parsed = fileSchema.safeParse(JSON.parse(await readFile(absolute(path), 'utf8')))
   if (!parsed.success) throw new Error('Это не файл позы Poseform: ' + z.prettifyError(parsed.error))
-  const controls = await getControls(page)
-  const values: Record<string, Value> = { ...parsed.data.state }
-  if ('sex' in values) values.sex = SEX[Number(values.sex)] ?? 'неизвестно'
-  // The pose does not contain the model itself.
-  const absent = values.sex === 'custom' && !controls.find(c => c.id === 'sex')!.options!.includes('custom')
-  if (absent) values.sex = 'female'
-  // A pose made on a built-in model is meant for whatever model is on screen: do not take the user's own one away.
-  const own = controls.find(c => c.id === 'sex')!.value === SEX.indexOf('custom')
-  if (own) values.sex = 'custom'
-  const defaults: Record<string, number | boolean> = await page.evaluate(() => window.__poseform.defaults())
-  if (parsed.data.pose) parsed.data.pose.source = { ...parsed.data.pose.source, file: basename(path) }
-  const next = { ...defaults, ...resolve(controls, values) }, saved = Number(parsed.data.state.sex)
-  const differs: number = await page.evaluate(([s, p, b, sex]) => window.__poseform.load(s, p, b, sex),
-    [next, parsed.data.pose, parsed.data.bones, saved === 0 || saved === 1 ? saved : next.sex] as const)
-  return text(`Загружено. Изменено относительно умолчаний: ${json(changed(await getControls(page)))}${absent ? '\nПоза сохранена со своей моделью, она сейчас не загружена: показана встроенная. Загрузите модель через load_model, поза останется.' : ''}${differs ? `\nПоза взята из готовых поворотов костей: по точкам фото здесь получилось бы иначе (до ${differs}°). Правки из файла уже в неё входят, регуляторы начинаются с нуля.` : ''}`)
+  return text(await applyPoseFile(page, path, parsed.data))
 }))
+
+server.registerTool('load_blend', {
+  title: 'Поза из Blender',
+  description: 'Читает позу рига Sims 4 из .blend и ставит её на модель. Берутся повороты костей b__Имя__: текущий кадр, либо action и frame. Модель на экране не меняется. Регуляторы после загрузки с нуля: правки уже в костях. Нужен Blender 2.93+ (путь в BLENDER, если его нет в PATH). Сдвиги бровей и рта, которые Poseform делает перемещением, из одних поворотов не восстанавливаются.',
+  inputSchema: {
+    path: z.string().describe('Файл .blend с арматурой рига Sims 4'),
+    action: z.string().optional().describe('Имя Action; иначе текущий Action арматуры или единственный в файле'),
+    frame: z.number().int().optional().describe('Кадр; иначе кадр, сохранённый в файле'),
+    armature: z.string().optional().describe('Имя объекта арматуры, если их несколько'),
+  },
+  annotations: { destructiveHint: false, openWorldHint: false },
+}, async ({ path, action, frame, armature }) => {
+  const file = absolute(path)
+  if (extname(file).toLowerCase() !== '.blend') throw new Error('Нужен файл .blend')
+  if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
+  const { pose, report } = await readBlend(file, { action, frame, armature })
+  const parsed = fileSchema.safeParse(pose)
+  if (!parsed.success) throw new Error('Blender вернул позу, которую студия не приняла: ' + z.prettifyError(parsed.error))
+  return app.run(async page => {
+    const loaded = await applyPoseFile(page, file, parsed.data, true)
+    const from = report ? [`арматура ${report.armature}`, report.action ? `Action ${report.action}` : 'текущая поза', `кадр ${report.frame}`, `костей ${report.bones}`].join(', ') : ''
+    const warn = report && report.axes_fit_error_cm > 2 ? `\nРиг заметно отличается от взрослого Sims 4 (${report.axes_fit_error_cm} см).` : ''
+    const more = report && report.actions.length > 1 ? `\nВ файле Action: ${report.actions.join(', ')}.` : ''
+    return text(`${loaded}${from ? `\nИз Blender: ${from}.` : ''}${warn}${more}`)
+  })
+})
 
 server.registerTool('load_model', {
   title: 'Загрузить свою модель',

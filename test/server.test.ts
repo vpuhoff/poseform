@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { promisify } from 'node:util'
 import { PoseformApp } from '../src/app.ts'
 import { connect } from './client.ts'
 import { box, png } from './dae.ts'
@@ -279,4 +281,31 @@ test('load_state trusts the bones of a file whose own points give another pose',
     want.forEach((w: any, i: number) => assert.ok(Math.abs(w.rotation.reduce((s: number, q: number, k: number) => s + q * got[i].rotation[k], 0)) > .9999, w.name))
     await ok('load_state', { path: target }) // a re-saved file keeps the pose
   }
+})
+
+test('load_blend rejects a missing file and a path that is not .blend', async () => {
+  await fails('load_blend', { path: join(dir, 'pose.json') }, /\.blend/)
+  await fails('load_blend', { path: join(dir, 'missing.blend') }, /Нет файла/)
+})
+
+const blender = process.env.BLENDER || 'blender'
+const hasBlender = await promisify(execFile)(blender, ['--version']).then(() => true, () => false)
+const rig = join(process.cwd(), 'models/MortimerGoth/MortimerGoth.dae')
+const hasRig = await readFile(rig).then(() => true, () => false)
+
+test('load_blend restores the bone pose of a Sims 4 rig', { skip: !hasBlender || !hasRig }, async () => {
+  const source = join(dir, 'blend-source.json'), again = join(dir, 'blend-again.json'), file = join(dir, 'pose.blend')
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male', knee_L_bend: 55, arm_R_lift: -40 } })
+  await ok('get_state', { path: source })
+  await promisify(execFile)('python3', ['sims4_export/tools/poseform_to_sims4.py', 'blend', '--rig', rig, '--out', file, '--blender', blender, source])
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'female' } })
+  const loaded = (await ok('load_blend', { path: file })).text
+  assert.match(loaded, /Из Blender/)
+  assert.match((await ok('status')).text, /Модель: female/) // the blend does not change the model on screen
+  await ok('get_state', { path: again })
+  const want = JSON.parse(await readFile(source, 'utf8')).bones, got = JSON.parse(await readFile(again, 'utf8')).bones
+  want.forEach((w: any, i: number) => assert.ok(Math.abs(w.rotation.reduce((s: number, q: number, k: number) => s + q * got[i].rotation[k], 0)) > .999, w.name))
+  await fails('load_blend', { path: file, action: 'нет-такого' }, /нет Action/)
 })
