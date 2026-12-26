@@ -174,10 +174,17 @@ def extract(arm, action, frame):
         game = (rot_inv @ delta.to_matrix() @ rot).to_quaternion()
         head = pb.matrix.to_translation()
         pos = rot_inv @ ((head - root_head) / scale)
+        rest_head = bone.head_local
+        rest_pos = rot_inv @ ((rest_head - root_head) / scale)
         parent = index.get(bone.parent.name) if bone.parent else None
         index[bone.name] = len(bones)
         rotation = xyzw(game)
-        bones.append({"name": name, "parent": parent, "position": [pos.x, pos.y, pos.z], "rotation": rotation})
+        bones.append({
+            "name": name, "parent": parent,
+            "position": [pos.x, pos.y, pos.z],
+            "rest": [rest_pos.x, rest_pos.y, rest_pos.z],
+            "rotation": rotation,
+        })
         rotations[name] = rotation
 
     for need in NEEDED:

@@ -48,15 +48,38 @@ window.__poseform = (() => {
 
   // pose.bones holds finished absolute rotations from a file; they replace what the solver derived from the photo points.
   const solverAdjust = localAdjust
+  const swapped = name => state.mirror ? name.replace(/(^|_)([LR])_/, (_, a, s) => a + (s === 'L' ? 'R_' : 'L_')) : name
+  // Brows, mouth corners and the other face bones that Poseform places by shifting, not by turning.
+  const shifted = /^(Jaw|LoLip|UpLip|CAS_|[LR]_(Mouth|Cheek|Squint|InBrow|MidBrow|OutBrow|UpLip|LoLip))/
+  const inverse = q => [-q[0], -q[1], -q[2], q[3]]
+  /** Extra offset of a bone from the place its posed parent would put it, in the parent's rest axes. */
+  function boneShifts(rot, moves) {
+    const at = Object.fromEntries((pose.shifts ?? []).map(b => [b.name, b]))
+    const amount = state.face / 100
+    if (!amount) return
+    for (const b of rig) {
+      if (!shifted.test(b.name)) continue
+      const par = rig[b.parent], src = at[swapped(b.name)], parentSrc = par && at[swapped(par.name)]
+      if (!src?.position || !parentSrc?.position || !par) continue
+      const parentQ = rot[par.name] || I
+      const local = rotate(inverse(parentQ), sub(src.position, parentSrc.position))
+      const rest = src.rest && parentSrc.rest ? sub(src.rest, parentSrc.rest) : sub(b.rest, par.rest)
+      let extra = sub(local, rest)
+      if (state.mirror) extra = [-extra[0], extra[1], extra[2]]
+      if (Math.hypot(...extra) < .001) continue
+      moves[b.name] = add(moves[b.name] || [0, 0, 0], mul(extra, amount))
+    }
+  }
   localAdjust = function (rot, moves) {
     aimFeet(rot)
     if (pose?.bones) for (const b of rig) {
-      const name = state.mirror ? b.name.replace(/(^|_)([LR])_/, (_, a, s) => a + (s === 'L' ? 'R_' : 'L_')) : b.name
+      const name = swapped(b.name)
       const q = pose.bones[name]
       if (!q) continue
       const finger = digits.some(d => b.name.slice(2).startsWith(d))
       rot[b.name] = blend(I, state.mirror ? [q[0], -q[1], -q[2], q[3]] : q, (finger ? state.hands : state.body) / 100)
     }
+    if (pose?.bones && pose.shifts) boneShifts(rot, moves)
     solverAdjust(rot, moves)
   }
 
@@ -66,6 +89,8 @@ window.__poseform = (() => {
    */
   function load(nextState, nextPose, bones, sex) {
     const before = snapshot(), known = bones.filter(b => B[b.name])
+    const placed = known.filter(b => b.position)
+    const withBones = pose => placed.length ? { ...pose, bones: pose.bones ?? Object.fromEntries(known.map(b => [b.name, unit(b.rotation)])), shifts: placed } : pose
     if (known.length && !nextPose?.bones) {
       let worst = 0
       try {
@@ -76,11 +101,11 @@ window.__poseform = (() => {
       } finally { Object.assign(state, before.state); pose = before.pose }
       if (worst > 15) {
         // The rotations already include the corrections and mirroring, so those start from zero.
-        apply({ ...nextState, ...offsetDefaults, body: 100, hands: 100, mirror: false }, { ...nextPose, bones: Object.fromEntries(known.map(b => [b.name, unit(b.rotation)])) })
+        apply({ ...nextState, ...offsetDefaults, body: 100, hands: 100, mirror: false }, withBones({ ...nextPose, bones: Object.fromEntries(known.map(b => [b.name, unit(b.rotation)])) }))
         return Math.round(worst)
       }
     }
-    apply(nextState, nextPose)
+    apply(nextState, nextPose?.bones ? withBones(nextPose) : nextPose)
     return 0
   }
 

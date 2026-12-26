@@ -296,7 +296,7 @@ const hasRig = await readFile(rig).then(() => true, () => false)
 test('load_blend restores the bone pose of a Sims 4 rig', { skip: !hasBlender || !hasRig }, async () => {
   const source = join(dir, 'blend-source.json'), again = join(dir, 'blend-again.json'), file = join(dir, 'pose.blend')
   await ok('reset_controls', { include_general: true })
-  await ok('set_controls', { values: { sex: 'male', knee_L_bend: 55, arm_R_lift: -40 } })
+  await ok('set_controls', { values: { sex: 'male', knee_L_bend: 55, arm_R_lift: -40, mouth__smile: 80, brow_L_lift: 40 } })
   await ok('get_state', { path: source })
   await promisify(execFile)('python3', ['sims4_export/tools/poseform_to_sims4.py', 'blend', '--rig', rig, '--out', file, '--blender', blender, source])
   await ok('reset_controls', { include_general: true })
@@ -304,8 +304,14 @@ test('load_blend restores the bone pose of a Sims 4 rig', { skip: !hasBlender ||
   const loaded = (await ok('load_blend', { path: file })).text
   assert.match(loaded, /Из Blender/)
   assert.match((await ok('status')).text, /Модель: female/) // the blend does not change the model on screen
+  await ok('set_controls', { values: { sex: 'male' } })
+  await ok('load_blend', { path: file })
   await ok('get_state', { path: again })
   const want = JSON.parse(await readFile(source, 'utf8')).bones, got = JSON.parse(await readFile(again, 'utf8')).bones
   want.forEach((w: any, i: number) => assert.ok(Math.abs(w.rotation.reduce((s: number, q: number, k: number) => s + q * got[i].rotation[k], 0)) > .999, w.name))
+  for (const name of ['L_Mouth', 'R_Mouth', 'L_MidBrow']) {
+    const a = want.find((b: any) => b.name === name).position, b = got.find((b: any) => b.name === name).position
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < .002, name) // smile and brows are translations, not rotations
+  }
   await fails('load_blend', { path: file, action: 'нет-такого' }, /нет Action/)
 })

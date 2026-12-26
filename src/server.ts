@@ -207,7 +207,11 @@ const poseSchema = z.object({
   source: z.object({ file: z.string().optional(), photos: z.array(z.object({ name: z.string(), yaw: z.number().optional(), pitch: z.number().optional() })).optional() }).optional().catch(undefined),
 }).nullable()
 const fileSchema = z.object({ state: z.record(z.string(), z.union([z.number(), z.boolean()])), pose: poseSchema,
-  bones: z.array(z.object({ name: z.string(), rotation: quaternion })).default([]) })
+  bones: z.array(z.object({
+    name: z.string(), rotation: quaternion,
+    position: z.array(z.number()).length(3).optional(),
+    rest: z.array(z.number()).length(3).optional(),
+  })).default([]) })
 
 async function applyPoseFile(page: Page, path: string, data: z.infer<typeof fileSchema>, keepSex = false) {
   const controls = await getControls(page)
@@ -241,7 +245,7 @@ server.registerTool('load_state', {
 
 server.registerTool('load_blend', {
   title: 'Поза из Blender',
-  description: 'Читает позу рига Sims 4 из .blend и ставит её на модель. Берутся повороты костей b__Имя__: текущий кадр, либо action и frame. Модель на экране не меняется. Регуляторы после загрузки с нуля: правки уже в костях. Нужен Blender 2.93+ (путь в BLENDER, если его нет в PATH). Сдвиги бровей и рта, которые Poseform делает перемещением, из одних поворотов не восстанавливаются.',
+  description: 'Читает позу рига Sims 4 из .blend и ставит её на модель. Берутся повороты костей b__Имя__ и сдвиги бровей и рта: текущий кадр, либо action и frame. Модель на экране не меняется. Регуляторы после загрузки с нуля: правки уже в костях. Нужен Blender 2.93+ (путь в BLENDER, если его нет в PATH).',
   inputSchema: {
     path: z.string().describe('Файл .blend с арматурой рига Sims 4'),
     action: z.string().optional().describe('Имя Action; иначе текущий Action арматуры или единственный в файле'),
