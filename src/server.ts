@@ -8,11 +8,13 @@ import { z } from 'zod'
 import { PoseformApp } from './app.ts'
 import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, type Value } from './controls.ts'
 import { installModel, MIME } from './model-files.ts'
+import { describeEffects, describePose, ENDS, photoPoints, weakJoints, type Effect, type RawPhoto, type Skeleton } from './report.ts'
 import type { Page } from 'playwright'
 
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
 const server = new McpServer({ name: 'poseform', version: '0.1.0' }, {
-  instructions: `Управление Poseform — 3D-студией поз. Порядок работы: list_controls → set_controls → render → правки.
+  instructions: `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
+Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose.
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`,
@@ -99,7 +101,8 @@ server.registerTool('reset_controls', {
   const targets = (await getControls(page)).filter(c => c.id !== 'sex' &&
     (c.region === 'general' ? include_general : (!region || c.region === region) && (side === 'both' || !c.side || c.side === side)))
   await apply(page, Object.fromEntries(targets.map(c => [c.id, c.default])))
-  return text(`Сброшено: ${targets.filter(c => c.value !== c.default).map(c => c.id).join(', ') || 'всё уже было по умолчанию'}`)
+  const done = targets.filter(c => c.value !== c.default).map(c => c.id).join(', ')
+  return text(done ? `Сброшено: ${done}` : `Ручных правок не было. ${baseOf(await page.evaluate(() => window.__poseform.status()))}`)
 }))
 
 server.registerTool('render', {
@@ -142,9 +145,44 @@ server.registerTool('history', {
   return text(`Шагов выполнено: ${r.moved} из ${steps}. Можно отменить: ${r.canUndo ? 'да' : 'нет'}, повторить: ${r.canRedo ? 'да' : 'нет'}`)
 }))
 
+interface Status { sex: number; model?: string; base: string; source?: { file?: string; photos?: { name: string; yaw?: number; pitch?: number }[] }; edits: number; undo: number; redo: number }
+function baseOf({ base, source }: Status) {
+  const photos = source?.photos?.map(p => p.name + (p.yaw === undefined ? '' : ` (yaw ${p.yaw}, pitch ${p.pitch})`)).join(', ')
+  return 'Базовая поза: ' + ({ none: 'нет, модель в нейтральной стойке', sample: 'пример, с которым открывается студия', bones: 'готовые повороты костей из файла', window: 'фото, загруженное в окне приложения' }[base]
+    ?? [source?.file && `файл ${source.file}`, photos && `фото ${photos}`].filter(Boolean).join('; ')) + '.'
+}
+
+server.registerTool('status', {
+  title: 'Состояние сессии',
+  description: 'Какая модель на экране, откуда взята базовая поза (пример, фото, файл), сколько ручных правок и шагов в истории. Не открывает студию, если она закрыта. Вызывайте в начале новой задачи.',
+  annotations: { readOnlyHint: true, openWorldHint: false },
+}, async () => {
+  if (!app.opened) return text('Студия ещё не открыта. Она откроется при первом вызове другого инструмента, с позой из примера.')
+  return app.run(async page => {
+    const s: Status = await page.evaluate(() => window.__poseform.status())
+    return text([`Модель: ${SEX[s.sex]}${s.model ? ` (${s.model})` : ' (встроенная)'}.`, baseOf(s), `Ручных правок: ${s.edits}.`, `История: отменить можно ${s.undo}, повторить ${s.redo}.`].join('\n'))
+  })
+})
+
+server.registerTool('get_pose', {
+  title: 'Итоговая поза',
+  description: 'Где на самом деле находятся суставы и куда направлены кости: базовая поза вместе с правками. Углы и координаты те же, что в render: азимут 0 — к камере front, 90 — к её правому краю. effects показывает, куда сейчас сдвинет кисть, стопу или голову +10 на каждом регуляторе части тела: вызывайте перед подбором, знаки зависят от позы.',
+  inputSchema: {
+    fingers: z.boolean().default(false).describe('Добавить суставы пальцев'),
+    effects: z.object({ region: z.enum(Object.keys(ENDS) as [string, ...string[]]), side: z.enum(['L', 'R']).default('L').describe('Для парных частей') }).optional()
+      .describe('Например {"region": "arm", "side": "L"}; тогда вместо всей позы вернётся только этот расчёт'),
+  },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+}, ({ fingers, effects }) => app.run(async page => {
+  if (!effects) return text(describePose(await page.evaluate(() => window.__poseform.skeleton()) as Skeleton, fingers))
+  const { region } = effects, paired = (await page.evaluate(() => window.__poseform.regions()) as { id: string; paired: boolean }[]).find(r => r.id === region)!.paired
+  const side = paired ? effects.side : '', [end, twistEnd] = ENDS[region].map(n => (side && side + '_') + n)
+  return text(describeEffects(await page.evaluate(a => window.__poseform.effects(...a), [region, side, end, twistEnd ?? end] as const) as Effect[]))
+}))
+
 server.registerTool('get_state', {
   title: 'Текущее состояние',
-  description: 'Регуляторы, отличающиеся от значений по умолчанию. path сохраняет позу целиком в .json для load_state.',
+  description: 'Только ручные правки: регуляторы, отличающиеся от значений по умолчанию. Итоговые углы — в get_pose. path сохраняет позу целиком в .json для load_state.',
   inputSchema: { path: z.string().optional(), overwrite: z.boolean().default(false) },
   annotations: { destructiveHint: false, openWorldHint: false },
 }, ({ path, overwrite }) => app.run(async page => {
@@ -161,6 +199,7 @@ const poseSchema = z.object({
   expr: z.record(z.string(), z.number()).optional(), head: z.array(z.number()).length(3).optional(),
   aspect: z.number().positive().optional(), sample: z.boolean().optional(),
   bones: z.record(z.string(), quaternion).optional(),
+  source: z.object({ file: z.string().optional(), photos: z.array(z.object({ name: z.string(), yaw: z.number().optional(), pitch: z.number().optional() })).optional() }).optional().catch(undefined),
 }).nullable()
 const fileSchema = z.object({ state: z.record(z.string(), z.union([z.number(), z.boolean()])), pose: poseSchema,
   bones: z.array(z.object({ name: z.string(), rotation: quaternion })).default([]) })
@@ -183,6 +222,7 @@ server.registerTool('load_state', {
   const own = controls.find(c => c.id === 'sex')!.value === SEX.indexOf('custom')
   if (own) values.sex = 'custom'
   const defaults: Record<string, number | boolean> = await page.evaluate(() => window.__poseform.defaults())
+  if (parsed.data.pose) parsed.data.pose.source = { ...parsed.data.pose.source, file: basename(path) }
   const next = { ...defaults, ...resolve(controls, values) }, saved = Number(parsed.data.state.sex)
   const differs: number = await page.evaluate(([s, p, b, sex]) => window.__poseform.load(s, p, b, sex),
     [next, parsed.data.pose, parsed.data.bones, saved === 0 || saved === 1 ? saved : next.sex] as const)
@@ -209,13 +249,14 @@ server.registerTool('load_model', {
   ].join('\n'))
 }))
 
-type Photo = { name: string; recognised: boolean; message: string; view?: { yaw: number; pitch: number; mismatch: number } | null }
+type Photo = RawPhoto & { message: string }
 /** Degrees. Renders of one pose give 1–3, of different poses 3–6: two photos can hide a difference in the unknown depth. */
 const MISMATCH = 5
-function describePhoto({ name, recognised, message, view }: Photo) {
+function describePhoto(photo: Photo) {
+  const { name, recognised, message, view } = photo, weak = weakJoints(photo)
   if (!recognised) return `${name}: не использовано. ${message}`
   if (!view) return `${name}: плечи не видны, взята только мимика, если она лучше, чем на других фото.`
-  return `${name}: ракурс ${view.yaw}°, наклон камеры ${view.pitch}°, расхождение ${view.mismatch}°${view.mismatch >= MISMATCH ? ' — многовато: возможно, поза на фото разная или перепутаны стороны тела' : ''}`
+  return `${name}: ракурс ${view.yaw}°, наклон камеры ${view.pitch}°, расхождение ${view.mismatch}°${view.mismatch >= MISMATCH ? ' — многовато: возможно, поза на фото разная или перепутаны стороны тела' : ''}${weak}`
 }
 
 server.registerTool('load_reference', {
@@ -223,38 +264,62 @@ server.registerTool('load_reference', {
   description: 'Распознаёт позу, кисти и мимику человека на фото и переносит на модель. Несколько фото одной и той же позы с разных сторон объединяются: так точнее глубина и видны закрытые части тела. Модель повёрнута так, как на первом фото, и стоит вертикально. Ракурс и наклон камеры подходят для yaw и pitch в render. Сверьте ракурсы в ответе с настоящими: малое расхождение не доказывает, что позы одинаковы. Фото остаются на компьютере, но модели MediaPipe скачиваются из интернета. Ручные правки сохраняются поверх новой позы.',
   inputSchema: {
     path: z.union([z.string(), z.array(z.string()).min(1).max(8)]).describe('JPG, PNG, WebP или AVIF: один путь или список до 8 ракурсов, первым — главный'),
+    yaws: z.array(z.number().min(-360).max(360)).optional().describe('Известные углы камер в градусах, по одному на фото, как yaw в render: 0 спереди, 90 с её левого бока. Тогда ракурсы не подбираются, ищется только наклон камеры'),
     transfer: z.boolean().default(true).describe('false — только распознать'),
+    save_points: z.string().optional().describe('Сохранить в .json найденные точки: 2D, 3D и уверенность по каждому фото'),
+    overwrite: z.boolean().default(false),
   },
   annotations: { destructiveHint: false, openWorldHint: true },
-}, ({ path, transfer }) => app.run(async page => {
+}, ({ path, yaws, transfer, save_points, overwrite }) => app.run(async page => {
+  if (yaws && yaws.length !== [path].flat().length) throw new Error(`Углов ${yaws.length}, а фото ${[path].flat().length}: нужен один угол на фото`)
+  const target = save_points && await checkTarget(save_points, '.json', overwrite)
   const files = await Promise.all([path].flat().map(async p => {
     const file = absolute(p), mime = MIME[extname(file).toLowerCase()]
     if (!mime) throw new Error(`${basename(file)}: нужен JPG, PNG, WebP или AVIF`)
     return { data: (await readFile(file)).toString('base64'), mime, name: basename(file) }
   }))
-  const { photos, transferred }: { photos: Photo[]; transferred: boolean } = await page.evaluate(([f, t]) => window.__poseform.reference(f, t), [files, transfer] as const)
-  const report = photos.length === 1 ? photos[0].message : photos.map(describePhoto).join('\n')
+  const { photos, transferred, joints }: { photos: Photo[]; transferred: boolean; joints?: number[][] } = await page.evaluate(([f, t, y]) => window.__poseform.reference(f, t, y ?? undefined), [files, transfer, yaws ?? null] as const)
+  const report = photos.length === 1 && !yaws ? photos[0].message + (photos[0].recognised ? weakJoints(photos[0]) : '') : photos.map(describePhoto).join('\n')
   if (!photos.some(p => p.recognised)) throw new Error(`Поза не перенесена. ${report}`)
-  return text(`${report}\n${transferred ? 'Поза перенесена на модель.' : 'Поза не переносилась.'}`)
+  if (target) await write(target, JSON.stringify(photoPoints(photos, joints), null, 1))
+  return text(`${report}${target ? `\nТочки сохранены: ${target}` : ''}\n${transferred ? 'Поза перенесена на модель.' : 'Поза не переносилась.'}`)
 }))
 
 server.registerTool('export', {
   title: 'Экспорт',
-  description: 'Сохраняет файл: glb — 3D-модель со скелетом, png — вид с прозрачным фоном, json — поза и кости.',
+  description: 'Сохраняет файл: glb — 3D-модель со скелетом, png — вид модели, json — поза и кости. Несколько ракурсов за раз: views и метки в пути, например "out/render_{yaw}.png".',
   inputSchema: {
     format: z.enum(['glb', 'png', 'json']), path: z.string(), overwrite: z.boolean().default(false),
     view: viewSchema.default('front').describe('Только для png'),
+    views: z.array(viewSchema).min(1).max(36).optional().describe('Только для png, вместо view. В path нужна метка {yaw}, {pitch}, {view} (имя ракурса) или {n} (номер)'),
+    background: z.string().regex(/^(transparent|#[0-9a-fA-F]{6})$/).default('transparent').describe('Только для png: transparent или цвет вида #808080'),
     width: z.number().int().min(128).max(4096).default(1536).describe('Только для png'),
     height: z.number().int().min(128).max(4096).default(2048).describe('Только для png'),
   },
   annotations: { destructiveHint: true, openWorldHint: false },
-}, ({ format, path, overwrite, view, width, height }) => app.run(async page => {
+}, ({ format, path, overwrite, view, views, background, width, height }) => app.run(async page => {
+  if (format === 'png') {
+    const shots = (views ?? [view]).map((v, i) => {
+      const { yaw, pitch } = toView(v), marks: Record<string, string | number> = { yaw, pitch, n: i + 1, view: typeof v === 'string' ? v : `yaw${yaw}_pitch${pitch}` }
+      return { view: toView(v), path: path.replace(/\{(yaw|pitch|view|n)\}/g, (_, k) => String(marks[k])) }
+    })
+    if (new Set(shots.map(s => s.path)).size < shots.length) throw new Error('Несколько ракурсов попадают в один файл: добавьте в path метку {n}, {view} или {yaw}')
+    const targets = await Promise.all(shots.map(s => checkTarget(s.path, '.png', overwrite))) // all before the first write
+    const saved: string[] = []
+    for (const [i, s] of shots.entries()) {
+      const { data } = await page.evaluate(a => window.__poseform.capture(a), { views: [s.view], columns: 1, width, height, zoom: 1, grid: false, labels: false,
+        background: background === 'transparent' ? null : background, floor: false, mime: 'image/png' }) as { data: string }
+      const bytes = Buffer.from(data, 'base64')
+      await write(targets[i], bytes)
+      saved.push(`${targets[i]} (${Math.round(bytes.length / 1024)} КБ)`)
+    }
+    return text(saved.length > 1 ? `Сохранено файлов: ${saved.length}\n${saved.join('\n')}` : `Сохранено: ${saved[0]}`)
+  }
+  if (views) throw new Error('views подходит только для png')
   const file = await checkTarget(path, `.${format}`, overwrite)
   let data: string | Buffer
   if (format === 'json') data = await page.evaluate(() => window.__poseform.exportJson()) as string
-  else if (format === 'glb') data = Buffer.from(await page.evaluate(() => window.__poseform.exportGlb()), 'base64')
-  else data = Buffer.from((await page.evaluate(a => window.__poseform.capture(a),
-    { views: [toView(view)], columns: 1, width, height, zoom: 1, grid: false, labels: false, background: null, mime: 'image/png' })).data, 'base64')
+  else data = Buffer.from(await page.evaluate(() => window.__poseform.exportGlb()), 'base64')
   await write(file, data)
   return text(`Сохранено: ${file} (${Math.round(Buffer.byteLength(data) / 1024)} КБ)`)
 }))

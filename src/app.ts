@@ -28,6 +28,8 @@ export class PoseformApp {
     return result
   }
 
+  get opened() { return !!this.#page && !this.#page.isClosed() && !!this.#browser?.isConnected() }
+
   /** A one-off message for the agent, e.g. that the page was reopened and the pose is lost. */
   takeNotice() {
     const text = this.#notice
@@ -42,7 +44,8 @@ export class PoseformApp {
       await this.#inject(this.#page)
       return this.#page
     }
-    if (this.#browser) this.#notice = 'Окно приложения было закрыто и открыто заново: поза и история начаты заново, своя модель выгружена.'
+    this.#notice = this.#browser ? 'Окно приложения было закрыто и открыто заново: поза и история начаты заново, своя модель выгружена.'
+      : 'Студия только что открыта: поза из примера, история пуста. Если до этого была другая поза, сервер перезапускался; загрузите её через load_state или load_reference.'
     await this.close()
     this.#browser = await chromium.launch({
       headless: this.#headless,

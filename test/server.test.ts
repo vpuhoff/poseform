@@ -14,6 +14,12 @@ const ok = async (name: string, args = {}) => { const r = await s.call(name, arg
 const fails = async (name: string, args: object, match: RegExp) => { const r = await s.call(name, args as any); assert.equal(r.error, true, r.text); assert.match(r.text, match) }
 const state = async () => JSON.parse((await ok('get_state')).text.replace('Изменено: ', ''))
 
+test('a fresh server says that the pose is only the example', async () => {
+  assert.match((await ok('status')).text, /ещё не открыта/)
+  assert.match((await ok('reset_controls')).text, /только что открыта[^]*Ручных правок не было\. Базовая поза: пример/)
+  assert.doesNotMatch((await ok('status')).text, /только что открыта/)
+})
+
 test('every slider can be set to both ends', async () => {
   const list = (await ok('list_controls')).text
   const found = [...list.matchAll(/^(\S+): .*?, (-?\d+)\.\.(-?\d+)/gm)].map(m => ({ id: m[1].replace('{L|R|both}', 'both'), min: +m[2], max: +m[3] }))
@@ -70,6 +76,53 @@ test('save, load, export, overwrite protection', async () => {
   const png = await readFile(join(dir, 'a.png'))
   assert.equal(png.readUInt32BE(16), 1536); assert.equal(png.readUInt32BE(20), 2048)
   await fails('export', { format: 'png', path: join(dir, 'a.txt') }, /\.png/)
+})
+
+test('status names the model and where the pose comes from, also after undo', async () => {
+  const pose = join(dir, 'status.json')
+  await ok('reset_controls', { include_general: true })
+  const base = async () => (await ok('status')).text.split('\n')[1], first = await base() // the file an earlier test loaded
+  assert.match((await ok('status')).text, /Модель: female \(встроенная\)/); assert.match(first, /^Базовая поза: файл pose\.json/)
+  assert.equal((await ok('reset_controls')).text, `Ручных правок не было. ${first}`)
+  await ok('set_controls', { values: { sex: 'male', arm_L_lift: 5 } })
+  await ok('get_state', { path: pose }); await ok('load_state', { path: pose })
+  const s = (await ok('status')).text
+  assert.match(s, /Модель: male \(MortimerGoth\.dae\)/); assert.match(s, /файл status\.json/); assert.match(s, /Ручных правок: 1/)
+  await ok('history', { action: 'undo' })
+  assert.equal(await base(), first)
+  await ok('reset_controls'); await ok('set_controls', { values: { sex: 'female' } })
+})
+
+test('get_pose: finished angles, and effects that come true', async () => {
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { body: 0, hands: 0, face: 0 } }) // the model at rest
+  const at = (t: string, bone: string) => t.match(new RegExp(`^${bone} .*?\\((-?\\d+), (-?\\d+), (-?\\d+)\\)`, 'm'))!.slice(1).map(Number)
+  const rest = (await ok('get_pose')).text
+  assert.match(rest, /^Head \(голова\).*азимут 0°, наклон 0°, завал вбок 0°$/m); assert.match(rest, /^R_Calf .*колено согнут на \d°/m)
+  const before = await state(), line = (await ok('get_pose', { effects: { region: 'arm', side: 'L' } })).text.split('\n').find(l => l.startsWith('arm_L_forward'))!
+  assert.deepEqual(await state(), before)
+  await ok('set_controls', { values: { arm_L_forward: 10, knee_R_bend: 90 } })
+  const moved = (await ok('get_pose')).text, forward = at(moved, 'L_Hand')[2] - at(rest, 'L_Hand')[2]
+  assert.ok(Math.abs(forward - Number(line.match(/вперёд ([\d.]+)/)![1])) < 1.5, `${forward} / ${line}`)
+  assert.match(moved, /^R_Calf .*колено согнут на (8|9)\d°/m)
+  assert.match((await ok('get_pose', { fingers: true })).text, /^L_Index: /m)
+  await fails('get_pose', { effects: { region: 'mouth' } }, /region/)
+  await ok('reset_controls', { include_general: true })
+})
+
+test('export: many views at once, background, nothing written on a clash', async () => {
+  const size = { width: 160, height: 200 }
+  await fails('export', { format: 'png', path: join(dir, 'same.png'), views: ['front', 'back'], ...size }, /один файл/)
+  await writeFile(join(dir, 'v_90.png'), 'mine')
+  await fails('export', { format: 'png', path: join(dir, 'v_{yaw}.png'), views: [{ yaw: 45 }, { yaw: 90 }], ...size }, /уже есть/)
+  await assert.rejects(readFile(join(dir, 'v_45.png')))
+  assert.match((await ok('export', { format: 'png', path: join(dir, 'w_{n}_{view}.png'), views: ['front', { yaw: 90 }], background: '#808080', ...size })).text, /файлов: 2/)
+  await readFile(join(dir, 'w_2_yaw90_pitch1.5.png'))
+  // Colour type 6 is RGBA; the corner pixel tells a filled background from a transparent one.
+  const solid = await readFile(join(dir, 'w_1_front.png'))
+  await ok('export', { format: 'png', path: join(dir, 'clear.png'), ...size })
+  assert.notEqual(solid.toString('base64'), (await readFile(join(dir, 'clear.png'))).toString('base64'))
+  await fails('export', { format: 'json', path: join(dir, 'z.json'), views: ['front'] }, /только для png/)
 })
 
 test('the male model is Mortimer Goth from models/, without load_model', async () => {

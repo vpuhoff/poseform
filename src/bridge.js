@@ -138,7 +138,7 @@ window.__poseform = (() => {
         const x = i % columns * o.width, y = Math.floor(i / columns) * o.height
         g.save(); g.beginPath(); g.rect(x, y, o.width, o.height); g.clip()
         if (o.background) { g.fillStyle = o.background; g.fillRect(x, y, o.width, o.height) }
-        for (const id of o.background ? ['floor', 'scene', 'overlay'] : ['scene', 'overlay']) g.drawImage($(id), x, y, o.width, o.height)
+        for (const id of o.floor ?? o.background ? ['floor', 'scene', 'overlay'] : ['scene', 'overlay']) g.drawImage($(id), x, y, o.width, o.height)
         if (o.labels) {
           g.font = '600 15px sans-serif'; g.fillStyle = '#000a'
           g.fillRect(x + 8, y + 8, g.measureText(v.label).width + 16, 26)
@@ -230,27 +230,61 @@ window.__poseform = (() => {
     if ($('ref').src === before) throw Error(`Приложение не смогло открыть изображение ${name}`)
     // On failure analyze() substitutes the demo skeleton, which has no detector output.
     const recognised = !!refData && !!(refData.world || refData.left || refData.right || refData.expr)
-    return { name, recognised, message: $('feedback').textContent, data: clone(refData), visibility: body?.map(p => p.visibility ?? 1) }
+    return { name, recognised, message: $('feedback').textContent, data: clone(refData), visibility: body?.map(p => p.visibility ?? 1), landmarks: body?.map(xyz),
+      size: [$('ref').naturalWidth, $('ref').naturalHeight] }
   }
 
-  /** One photo is used as it is; several are merged into one pose in the frame of the first. */
-  async function reference(files, transfer) {
+  /**
+   * One photo is used as it is; several are merged into one pose that faces the way it does on the first.
+   * yaws: known camera angles in degrees, one per photo; then the pose is turned to match them in render.
+   */
+  async function reference(files, transfer, yaws) {
     const photos = []
     // In reverse, so that the first photo is the one left in the window.
     for (const file of [...files].reverse()) photos.unshift(await recognise(file))
     const good = photos.filter(p => p.recognised)
-    const report = photos.map(({ name, recognised, message }) => ({ name, recognised, message }))
+    const report = photos.map(({ name, recognised, message, size, landmarks, visibility, data }) => ({ name, recognised, message, ...(recognised && { size, landmarks, visibility,
+      world: data.world, hands: { left: data.left2, right: data.right2, leftWorld: data.left, rightWorld: data.right }, expression: data.expr, head: data.head }) }))
     if (!good.length) return { photos: report, transferred: false }
+    if (yaws) photos.forEach((p, i) => { p.yaw = yaws[i] * Math.PI / 180 })
     let result = good[0].data
-    if (files.length > 1) {
+    if (files.length > 1 || yaws) {
       const merged = __views.merge(good)
       result = merged.pose
       merged.views.forEach((v, i) => { report[photos.indexOf(good[i])].view = v })
     }
-    if (transfer) apply({}, clone(result))
-    return { photos: report, transferred: transfer }
+    result = { ...clone(result), source: { photos: report.filter(p => p.recognised).map(({ name, view }) => ({ name, ...(view && { yaw: view.yaw, pitch: view.pitch }) })) } }
+    if (transfer) apply({}, result)
+    return { photos: report, transferred: transfer, joints: result.world }
   }
 
-  return { controls, snapshot, apply, load, history, capture, exportGlb, exportJson, reference,
+  function status() {
+    const list = controls()
+    return { sex: state.sex, model: __models.nameOf(state.sex), base: !pose ? 'none' : pose.source ? 'known' : pose.sample ? 'sample' : pose.bones ? 'bones' : 'window', source: pose?.source,
+      edits: list.filter(c => c.region !== 'general' && c.value !== c.default).length, undo: cursor, redo: stack.length - 1 - cursor }
+  }
+
+  /** The finished pose: every joint and where it points; positions are in metres above the floor. */
+  const skeletonNow = () => Object.fromEntries(rig.map(b => [b.name, { at: sub(b.pos, [0, ground, 0]), front: rotate(b.q, Z), side: rotate(b.q, X), up: rotate(b.q, Y) }]))
+
+  /** What +10 on each control of a body part does to a joint right now. The view is not touched. */
+  function effects(regionId, side, joint, twistJoint) {
+    const fields = regions.find(r => r.id === regionId).configs[side].filter(f => f.key !== 'weight'), at = name => sub((B[name] ?? B.Head).pos, [0, ground, 0])
+    solve()
+    const front = rotate(B.Spine2.q, Z), facing = Math.atan2(front[0], front[2])
+    try {
+      return fields.map(f => {
+        const name = f.key === 'twist' ? twistJoint : joint, value = state[f.id], step = value + 10 > f.max ? -10 : 10
+        const before = at(name)
+        state[f.id] = value + step; solve()
+        const moved = mul(sub(at(name), before), 10 / step)
+        state[f.id] = value; solve()
+        // In the frame of the chest: to the model's left, up, forward.
+        return { id: f.id, label: f.label, unit: f.unit, value, joint: name, moved: rotate(axis(Y, -facing), moved) }
+      })
+    } finally { solve() }
+  }
+
+  return { status, skeleton: skeletonNow, effects, controls, snapshot, apply, load, history, capture, exportGlb, exportJson, reference,
     defaults: () => clone(defaults), regions: () => regions.map(r => ({ id: r.id, title: r.title, group: r.group, paired: r.paired })) }
 })()

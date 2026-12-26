@@ -76,7 +76,13 @@ window.__views = (() => {
     return align(dot(up, rotate(views[0].q, Y)) < 0 ? mul(up, -1) : up, Y)
   }
 
-  /** One Gauss–Newton step: improves the camera angle, again trusting depth less. */
+  /** A camera at a known angle around the model, not tilted sideways; angles are in radians, as in render. */
+  const camera = (yaw, pitch) => turn(axis(Y, yaw), axis(X, -pitch))
+
+  /**
+   * One Gauss–Newton step: improves the camera angle, again trusting depth less.
+   * If the angle around the model is known, only the pitch is sought, with a weak preference for a level camera.
+   */
   function refine(view, target) {
     const h = [[1e-9, 0, 0], [0, 1e-9, 0], [0, 0, 1e-9]], g = [0, 0, 0], D = [1, 1, DEPTH]
     for (const [i, { v, w }] of view.bones) {
@@ -85,6 +91,12 @@ window.__views = (() => {
         g[a] += w * D[r] * J[r][a] * e[r]
         for (let b = 0; b < 3; b++) h[a][b] += w * D[r] * J[r][a] * J[r][b]
       }
+    }
+    if (view.yaw !== undefined) {
+      const level = .03 * [...view.bones.values()].reduce((s, { v, w }) => s + w * dot(v, v), 0)
+      view.pitch = clamp(view.pitch + clamp((g[0] - level * view.pitch) / (h[0][0] + level), -.2, .2), -1.5, 1.5)
+      view.q = camera(view.yaw, view.pitch)
+      return
     }
     const d = linear(h, g.map(v => [v])).flat(), angle = Math.hypot(...d)
     if (angle > 1e-9) view.q = unit(turn(view.q, axis(d, -Math.min(angle, .5))))
@@ -129,26 +141,30 @@ window.__views = (() => {
   const best = (list, score) => list.reduce((top, v) => { const s = score(v); return s > (top?.s ?? 0) ? { v, s } : top }, null)?.v
 
   /**
-   * views: [{ data: what analyze() found, visibility: [0..1 per joint] }].
+   * views: [{ data: what analyze() found, visibility: [0..1 per joint], yaw: camera angle if known }], all with yaw or none.
    * Returns the pose and, for each photo, its camera angle and mismatch, or null if no torso is visible on it.
    */
   function merge(views) {
     const all = views.map(v => ({ ...v, bones: measure(v), q: I })), used = all.filter(v => v.bones.has(0) && v.bones.size > 4)
     if (!used.length) throw Error('Ни на одном фото не видно плеч: совместить ракурсы не по чему.')
-    let target = new Map([...used[0].bones].map(([i, { v }]) => [i, v]))
+    const known = used.every(v => v.yaw !== undefined)
+    if (known) for (const view of used) { view.pitch = 0; view.q = camera(view.yaw, 0) }
+    let target = new Map([...used[0].bones].map(([i, { v }]) => [i, rotate(used[0].q, v)]))
     for (const view of used.slice(1)) {
       let own = 0, other = 0
       for (const [i, { v }] of view.bones) if (target.has(i)) { own += Math.hypot(...v); other += Math.hypot(...target.get(i)) }
       for (const bone of view.bones.values()) bone.v = mul(bone.v, other / own)
-      view.q = rotation(view.bones, target)
+      if (!known) view.q = rotation(view.bones, target)
     }
     let found
     for (let step = 0; step < 60; step++) {
       target = vectors(found = joints(used))
-      for (const view of used.slice(1)) refine(view, target)
+      for (const view of known ? used : used.slice(1)) refine(view, target)
     }
-    const level = upright(used)
-    for (const view of used) view.q = turn(level, view.q)
+    if (!known) {
+      const level = upright(used)
+      for (const view of used) view.q = turn(level, view.q)
+    }
     target = vectors(found = joints(used))
 
     const pose = { points: {}, world: Array.from({ length: 33 }, () => [0, 0, 0]), aspect: 1 }
@@ -177,7 +193,7 @@ window.__views = (() => {
     if (head) pose.head = turnHead(head.data.head, head.q)
     return { pose, views: all.map(v => {
       if (!used.includes(v)) return null
-      const [x, y, z] = rotate(v.q, Z), [x0, , z0] = rotate(used[0].q, Z), yaw = Math.round((Math.atan2(x, z) - Math.atan2(x0, z0)) * DEGREES)
+      const [x, y, z] = rotate(v.q, Z), [x0, , z0] = known ? Z : rotate(used[0].q, Z), yaw = Math.round((Math.atan2(x, z) - Math.atan2(x0, z0)) * DEGREES)
       return { yaw: yaw > 180 ? yaw - 360 : yaw <= -180 ? yaw + 360 : yaw, pitch: Math.round(Math.asin(clamp(y, -1, 1)) * DEGREES), mismatch: Math.round(mismatch(v, target)) }
     }) }
   }

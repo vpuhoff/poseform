@@ -415,6 +415,8 @@ window.__models = (() => {
   const file = ({ data, name, mime }) => new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name, { type: mime })
   return {
     available: () => !!slots[CUSTOM],
+    /** File name of the model shown for this state.sex; none for the ones drawn into the app. */
+    nameOf: sex => slots[sex]?.source.name,
     /** For the MCP server: which of the files beside the .dae are its textures. */
     match: (text, name, files) => match(open(text), name, files, true),
     install: (text, name, images, slot) => install({ name, dae: open(text) }, Object.fromEntries(Object.entries(images).map(([r, i]) => [r, file(i)])), slot === 'male' ? MALE : CUSTOM),

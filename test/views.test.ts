@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test'
 import { PoseformApp } from '../src/app.ts'
 import { connect } from './client.ts'
 import { png } from './dae.ts'
+import { photoPoints, weakJoints } from '../src/report.ts'
 
 // A pose in model axes (x to the person's left, y up, z forward), MediaPipe joint numbers.
 const BODY: Record<number, number[]> = {
@@ -30,16 +31,16 @@ before(async () => { s = await connect() })
 after(async () => { await app.close(); await s.client.close() })
 
 /** Runs reference() with the detector replaced by prepared answers, one per photo; needs no network. */
-const recognise = (photos: (ReturnType<typeof photo> | null)[], transfer = true) => app.run(page => page.evaluate(async ([photos, data, transfer]) => {
+const recognise = (photos: (ReturnType<typeof photo> | null)[], transfer = true, yaws: number[] | null = null) => app.run(page => page.evaluate(async ([photos, data, transfer, yaws]) => {
   const w = window as any, original = w.detector, files = photos.map((_, i) => ({ data, mime: 'image/png', name: `${i}.png` }))
   let next = photos.length // photos are read from last to first
   w.detector = async (which: string) => ({ detect: () => which === 'Pose' && photos[--next] || { landmarks: [] } })
   try {
-    const before = w.__poseform.snapshot().pose, result = await w.__poseform.reference(files, transfer), pose = w.__poseform.snapshot().pose
+    const before = w.__poseform.snapshot().pose, result = await w.__poseform.reference(files, transfer, yaws ?? undefined), pose = w.__poseform.snapshot().pose
     w.__poseform.history(-1, 1)
     return { result, pose, changed: JSON.stringify(before) !== JSON.stringify(pose), undone: JSON.stringify(before) === JSON.stringify(w.__poseform.snapshot().pose) }
   } finally { w.detector = original }
-}, [photos, png.toString('base64'), transfer] as const))
+}, [photos, png.toString('base64'), transfer, yaws] as const))
 
 /** Largest angle between the bones of the pose and the true ones. */
 function error(world: number[][]) {
@@ -75,6 +76,22 @@ test('a flat foot on the photo is a flat foot on the model', async () => {
     return 2 * Math.acos(Math.min(1, Math.abs(q[3]))) * 180 / Math.PI
   }))
   assert.ok(angle < 5, `${angle}`)
+})
+
+test('known camera angles are kept, and the pose is turned to match them', async () => {
+  const { result, pose } = await recognise([photo(30, .5, [], 15), photo(120), photo(-90)], true, [30, 120, -90])
+  assert.deepEqual(result.photos.map((p: any) => p.view.yaw), [30, 120, -90])
+  assert.ok(Math.abs(result.photos[0].view.pitch - 15) < 8, `${result.photos[0].view.pitch}`)
+  assert.ok(error(pose.world) < 6, `${error(pose.world)}`) // the front of the body is at yaw 0 again
+  assert.deepEqual(pose.source.photos.map((p: any) => p.name), ['0.png', '1.png', '2.png'])
+  assert.ok(error((await recognise([photo(90)], true, [90])).pose.world) > 0)
+})
+
+test('recognised points: raw joints, visibility and the merged pose', async () => {
+  const { result } = await recognise([photo(0, .5, [15]), null, photo(80)], false), file = photoPoints(result.photos, result.joints)
+  assert.deepEqual(file.photos.map(p => p.recognised), [true, false, true])
+  assert.equal(file.photos[0].visibility!.left_wrist, 0); assert.ok(Math.abs(file.photos[0].landmarks!.left_shoulder[0] - .56) < 1e-6)
+  assert.ok(file.merged!.left_wrist); assert.match(weakJoints(result.photos[0]), /левое запястье 0\.00/)
 })
 
 test('a joint hidden on one photo is taken from another', async () => {
@@ -113,4 +130,6 @@ test('a face and a hand too small for the whole photo are found on an enlarged p
 test('load_reference checks every file before starting', async () => {
   const r = await s.call('load_reference', { path: ['a.jpg', 'b.gif'] })
   assert.equal(r.error, true); assert.match(r.text, /b\.gif: нужен JPG/)
+  const y = await s.call('load_reference', { path: ['a.jpg', 'b.jpg'], yaws: [0] })
+  assert.equal(y.error, true); assert.match(y.text, /Углов 1, а фото 2/)
 })
