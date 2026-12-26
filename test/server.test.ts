@@ -288,6 +288,37 @@ test('load_blend rejects a missing file and a path that is not .blend', async ()
   await fails('load_blend', { path: join(dir, 'missing.blend') }, /Нет файла/)
 })
 
+test('load_package rejects a missing file and a path that is not .package', async () => {
+  await fails('load_package', { path: join(dir, 'pose.json') }, /\.package/)
+  await fails('load_package', { path: join(dir, 'missing.package') }, /Нет файла/)
+})
+
+test('load_package restores the pose exported to Sims 4', async () => {
+  const source = join(dir, 'package-source.json'), again = join(dir, 'package-again.json'), file = join(dir, 'roundtrip.package')
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male', knee_L_bend: 55, arm_R_lift: -40, mouth__smile: 80, brow_L_lift: 40 } })
+  await ok('get_state', { path: source })
+  await ok('export_sims4', { path: file })
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'female' } })
+  const loaded = (await ok('load_package', { path: file })).text
+  assert.match(loaded, /Из пакета/)
+  assert.match((await ok('status')).text, /Модель: female/)
+  await ok('set_controls', { values: { sex: 'male' } })
+  await ok('load_package', { path: file })
+  await ok('get_state', { path: again })
+  const want = JSON.parse(await readFile(source, 'utf8')).bones, got = JSON.parse(await readFile(again, 'utf8')).bones
+  for (const name of ['Pelvis', 'Head', 'L_Hand', 'R_Foot', 'L_Mouth']) {
+    const w = want.find((b: any) => b.name === name), g = got.find((b: any) => b.name === name)
+    assert.ok(Math.abs(w.rotation.reduce((s: number, q: number, k: number) => s + q * g.rotation[k], 0)) > .999, name)
+  }
+  for (const name of ['L_Mouth', 'R_Mouth', 'L_MidBrow']) {
+    const a = want.find((b: any) => b.name === name).position, b = got.find((b: any) => b.name === name).position
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < .003, name)
+  }
+  await fails('load_package', { path: file, clip: 'нет-такого' }, /нет клипа/)
+})
+
 const blender = process.env.BLENDER || 'blender'
 const hasBlender = await promisify(execFile)(blender, ['--version']).then(() => true, () => false)
 const rig = join(process.cwd(), 'models/MortimerGoth/MortimerGoth.dae')

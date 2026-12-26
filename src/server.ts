@@ -9,6 +9,7 @@ import { PoseformApp } from './app.ts'
 import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, type Value } from './controls.ts'
 import { readBlend } from './blender.ts'
 import { installModel, MIME } from './model-files.ts'
+import { readPackage } from './package.ts'
 import { buildSims4 } from './sims4.ts'
 import { describeClashes, describeEffects, describeEvaluation, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type RawPhoto, type Refined, type Resolved, type Skeleton } from './report.ts'
 import type { Page } from 'playwright'
@@ -19,7 +20,7 @@ const app = new PoseformApp(process.argv.includes('--headless') || process.env.P
 const server = new McpServer({ name: 'poseform', version: '0.1.0' }, {
   instructions: `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
-После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги. Позу с рига Sims 4 в .blend загружает load_blend. Готовую позу в игру Sims 4 переносит export_sims4.
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги. Позу с рига Sims 4 в .blend загружает load_blend, из .package — load_package. Готовую позу в игру Sims 4 переносит export_sims4.
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`,
@@ -266,6 +267,29 @@ server.registerTool('load_blend', {
     const warn = report && report.axes_fit_error_cm > 2 ? `\nРиг заметно отличается от взрослого Sims 4 (${report.axes_fit_error_cm} см).` : ''
     const more = report && report.actions.length > 1 ? `\nВ файле Action: ${report.actions.join(', ')}.` : ''
     return text(`${loaded}${from ? `\nИз Blender: ${from}.` : ''}${warn}${more}`)
+  })
+})
+
+server.registerTool('load_package', {
+  title: 'Поза из Sims 4',
+  description: 'Читает позу рига Sims 4 из .package и ставит её на модель. Берётся клип CLIP с одним кадром на канал. CAS показывает клип зеркально, поэтому по умолчанию поза отражается обратно, как у пакетов из export_sims4. Модель на экране не меняется. Регуляторы после загрузки с нуля. Форма лица CAS_* в клипе остаётся в покое. Нужен Python 3.8+.',
+  inputSchema: {
+    path: z.string().describe('Файл .package с клипом позы'),
+    clip: z.string().optional().describe('Имя клипа, если в пакете их несколько'),
+    mirror: z.boolean().default(true).describe('Отразить позу обратно. Для пакетов CAS по умолчанию true; для клипа без отражения — false'),
+  },
+  annotations: { destructiveHint: false, openWorldHint: false },
+}, async ({ path, clip, mirror }) => {
+  const file = absolute(path)
+  if (extname(file).toLowerCase() !== '.package') throw new Error('Нужен файл .package')
+  if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
+  const { pose, report } = await readPackage(file, { clip, mirror })
+  const parsed = fileSchema.safeParse(pose)
+  if (!parsed.success) throw new Error('Пакет вернул позу, которую студия не приняла: ' + z.prettifyError(parsed.error))
+  return app.run(async page => {
+    const loaded = await applyPoseFile(page, file, parsed.data, true)
+    const from = report ? [`клип ${report.clip}`, `каналов ${report.channels}`, `костей ${report.bones}`, `отражение: ${report.mirror ? 'да' : 'нет'}`].join(', ') : ''
+    return text(`${loaded}${from ? `\nИз пакета: ${from}.` : ''}`)
   })
 })
 

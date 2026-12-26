@@ -50,7 +50,7 @@ window.__poseform = (() => {
   const solverAdjust = localAdjust
   const swapped = name => state.mirror ? name.replace(/(^|_)([LR])_/, (_, a, s) => a + (s === 'L' ? 'R_' : 'L_')) : name
   // Brows, mouth corners and the other face bones that Poseform places by shifting, not by turning.
-  const shifted = /^(Jaw|LoLip|UpLip|CAS_|[LR]_(Mouth|Cheek|Squint|InBrow|MidBrow|OutBrow|UpLip|LoLip))/
+  const shifted = /^(Jaw|LoLip|UpLip|[LR]_(Mouth|Cheek|Squint|InBrow|MidBrow|OutBrow|UpLip|LoLip))/
   const inverse = q => [-q[0], -q[1], -q[2], q[3]]
   /** Extra offset of a bone from the place its posed parent would put it, in the parent's rest axes. */
   function boneShifts(rot, moves) {
@@ -63,7 +63,7 @@ window.__poseform = (() => {
       if (!src?.position || !parentSrc?.position || !par) continue
       const parentQ = rot[par.name] || I
       const local = rotate(inverse(parentQ), sub(src.position, parentSrc.position))
-      const rest = src.rest && parentSrc.rest ? sub(src.rest, parentSrc.rest) : sub(b.rest, par.rest)
+      const rest = sub(b.rest, par.rest) // rest of the model on screen
       let extra = sub(local, rest)
       if (state.mirror) extra = [-extra[0], extra[1], extra[2]]
       if (Math.hypot(...extra) < .001) continue
