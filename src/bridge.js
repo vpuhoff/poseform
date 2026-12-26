@@ -238,6 +238,7 @@ window.__poseform = (() => {
    * One photo is used as it is; several are merged into one pose that faces the way it does on the first.
    * yaws: known camera angles in degrees, one per photo; then the pose is turned to match them in render.
    */
+  let remembered = [] // the photos of the last recognition, for comparing the model with them
   async function reference(files, transfer, yaws) {
     const photos = []
     // In reverse, so that the first photo is the one left in the window.
@@ -253,6 +254,7 @@ window.__poseform = (() => {
       result = merged.pose
       merged.views.forEach((v, i) => { report[photos.indexOf(good[i])].view = v })
     }
+    remembered = photos.map((p, i) => ({ ...files[i], size: p.size, landmarks: p.recognised ? p.landmarks : undefined, visibility: p.visibility, view: report[i].view })).filter(p => p.landmarks)
     result = { ...clone(result), source: { photos: report.filter(p => p.recognised).map(({ name, view }) => ({ name, ...(view && { yaw: view.yaw, pitch: view.pitch }) })) } }
     if (transfer) apply({}, result)
     return { photos: report, transferred: transfer, joints: result.world }
@@ -285,6 +287,6 @@ window.__poseform = (() => {
     } finally { solve() }
   }
 
-  return { status, skeleton: skeletonNow, effects, controls, snapshot, apply, load, history, capture, exportGlb, exportJson, reference,
+  return { photos: () => remembered, status, skeleton: skeletonNow, effects, controls, snapshot, apply, load, history, capture, exportGlb, exportJson, reference,
     defaults: () => clone(defaults), regions: () => regions.map(r => ({ id: r.id, title: r.title, group: r.group, paired: r.paired })) }
 })()

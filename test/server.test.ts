@@ -125,6 +125,35 @@ test('export: many views at once, background, nothing written on a clash', async
   await fails('export', { format: 'json', path: join(dir, 'z.json'), views: ['front'] }, /только для png/)
 })
 
+test('check_intersections sees a hand inside the body', async () => {
+  await ok('reset_controls', { include_general: true }); await ok('set_controls', { values: { body: 0, hands: 0, face: 0 } })
+  assert.equal((await ok('check_intersections')).text, 'Пересечений нет.')
+  await ok('set_controls', { values: { arm_R_lift: -45 } }) // into the hip
+  assert.match((await ok('check_intersections')).text, /R кисть → тело или одежда .*внутри \d+%.*освободится, если сдвинуть: .*к правому боку модели/)
+  await ok('history', { action: 'undo' })
+})
+
+test('place_hand reaches, stays outside, changes one arm and is one step of history', async () => {
+  const start = await state()
+  for (const [side, target] of [['L', 'hip'], ['R', 'belly'], ['L', { bone: 'Spine2', offset: [0, 0, 25] }]] as const) {
+    const { text } = await ok('place_hand', { side, target, palm: typeof target === 'string' ? 'in' : 'keep' })
+    assert.match(text, /^Кисть на месте/)
+    for (const m of text.matchAll(/кисть → тело.*внутри (\d+)%/g)) assert.ok(Number(m[1]) <= 15, text)
+    const extra = Object.keys(await state()).filter(k => !(k in start))
+    assert.ok(extra.length && extra.every(k => new RegExp(`^(arm|elbow|palm)_${side}_`).test(k)), String(extra))
+    await ok('history', { action: 'undo' }); assert.deepEqual(await state(), start)
+  }
+  assert.match((await ok('place_hand', { side: 'L', target: { bone: 'R_Foot', offset: [0, 0, 0] }, palm: 'keep' })).text, /^До места не дотянулась/)
+  await ok('history', { action: 'undo' })
+  await fails('place_hand', { side: 'L', target: { bone: 'Tail', offset: [0, 0, 0] } }, /Нет кости Tail/); assert.deepEqual(await state(), start)
+  await ok('reset_controls', { include_general: true })
+})
+
+test('comparing needs photos', async () => {
+  await fails('evaluate_reference', {}, /Сначала вызовите load_reference/); await fails('compare_reference', {}, /load_reference/)
+  await fails('evaluate_reference', { yaws: [0] }, /вместе с path/)
+})
+
 test('the male model is Mortimer Goth from models/, without load_model', async () => {
   const count = async (sex: string) => {
     const file = join(dir, `${sex}.glb`)

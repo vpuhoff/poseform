@@ -197,5 +197,5 @@ window.__views = (() => {
       return { yaw: yaw > 180 ? yaw - 360 : yaw <= -180 ? yaw + 360 : yaw, pitch: Math.round(Math.asin(clamp(y, -1, 1)) * DEGREES), mismatch: Math.round(mismatch(v, target)) }
     }) }
   }
-  return { merge }
+  return { merge, linear }
 })()

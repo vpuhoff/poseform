@@ -1,0 +1,123 @@
+// Compares the posed model with the photos of the last load_reference.
+// A classic script injected after bridge.js; it adds its functions to window.__poseform.
+Object.assign(window.__poseform, (() => {
+  const DEGREES = 180 / Math.PI, WIDTH = 750, HEIGHT = 1000
+  const SEEN = .5 // joints below this confidence are not compared
+  const MAIN = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 31, 32]
+  // 'hips' and 'chest' are the middles between the two hips and the two shoulders.
+  const BONES = [['торс', 'hips', 'chest'], ['плечи', 12, 11], ['таз', 24, 23], ['голова', 'chest', 0],
+    ['плечо', 11, 13, 'L'], ['плечо', 12, 14, 'R'], ['предплечье', 13, 15, 'L'], ['предплечье', 14, 16, 'R'],
+    ['бедро', 23, 25, 'L'], ['бедро', 24, 26, 'R'], ['голень', 25, 27, 'L'], ['голень', 26, 28, 'R'], ['стопа', 27, 31, 'L'], ['стопа', 28, 32, 'R']]
+  // From the middle of the hips outwards, to rebuild the figure with other proportions.
+  const CHAIN = [['таз', 'hips', 23], ['таз', 'hips', 24], ['торс', 'hips', 'chest'], ['плечи', 'chest', 11], ['плечи', 'chest', 12], ...BONES.slice(3)]
+
+  /** Joints in units of the torso, measured from the hips; y points down. */
+  function figure(landmarks, visibility, [w, h]) {
+    const at = Object.fromEntries(MAIN.map(i => [i, [landmarks[i][0] * w, landmarks[i][1] * h]])), seen = Object.fromEntries(MAIN.map(i => [i, (visibility?.[i] ?? 1) >= SEEN]))
+    at.hips = mix(at[23], at[24], .5); at.chest = mix(at[11], at[12], .5); seen.hips = seen[23] || seen[24]; seen.chest = seen[11] || seen[12]
+    const torso = Math.hypot(...sub(at.chest, at.hips)) || 1
+    return { px: at, seen, at: Object.fromEntries(Object.entries(at).map(([k, p]) => [k, mul(sub(p, at.hips), 1 / torso)])) }
+  }
+
+  /** The model from the camera angle of a photo, seen by the same detector as the photo. */
+  async function look(photo) {
+    const o = { width: WIDTH, height: HEIGHT, columns: 1, views: [{ yaw: photo.view?.yaw ?? 0, pitch: photo.view?.pitch ?? 0, label: '' }], zoom: 1, grid: false, floor: false, labels: false, skeleton: false, mime: 'image/png' }
+    const picture = async background => { const image = new Image(); image.src = 'data:image/png;base64,' + __poseform.capture({ ...o, background }).data; await image.decode(); return image }
+    const canvas = document.createElement('canvas'); canvas.width = WIDTH; canvas.height = HEIGHT
+    canvas.getContext('2d').drawImage(await picture('#8a8d92'), 0, 0)
+    const found = (await detector('Pose')).detect(canvas).landmarks?.[0]
+    return { clear: () => picture(null), figure: found && figure(found.map(xyz), found.map(p => p.visibility ?? 1), [WIDTH, HEIGHT]) }
+  }
+
+  function known() {
+    if (state.mirror) throw Error('Поза отражена (mirror): с фото её сравнить нельзя')
+    const photos = __poseform.photos().filter(p => p.landmarks)
+    if (!photos.length) throw Error('Нет фото для сравнения. Сначала вызовите load_reference; с transfer: false поза не изменится')
+    return photos
+  }
+
+  const bend = (a, b) => Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]) * DEGREES
+  const mean = list => list.length ? list.reduce((s, v) => s + v, 0) / list.length : null
+  const full = ([name, , , side]) => (side ? side + ' ' : '') + name
+
+  function measure(pairs) {
+    // Lengths against the torso, over all the photos: the model is simply built differently.
+    const sums = {}
+    for (const { a, b } of pairs) for (const [name, from, to] of BONES) if ([a, b].every(f => f.seen[from] && f.seen[to])) {
+      const s = sums[name] ??= [0, 0]
+      s[0] += Math.hypot(...sub(a.at[to], a.at[from])); s[1] += Math.hypot(...sub(b.at[to], b.at[from]))
+    }
+    const ratio = Object.fromEntries(Object.entries(sums).map(([k, [photo, model]]) => [k, photo ? model / photo : 1]))
+    const photos = pairs.map(({ photo, a, b }) => {
+      const bones = {}, joints = {}, fitted = { hips: [0, 0] }
+      for (const bone of BONES) {
+        const [, from, to] = bone, u = sub(a.at[to], a.at[from]), v = sub(b.at[to], b.at[from])
+        // A bone that points at the camera has no reliable direction in the picture.
+        if ([a, b].every(f => f.seen[from] && f.seen[to]) && Math.min(Math.hypot(...u), Math.hypot(...v)) > .15) bones[full(bone)] = bend(u, v)
+      }
+      for (const [name, from, to] of CHAIN) fitted[to] = add(fitted[from], mul(sub(a.at[to], a.at[from]), ratio[name] ?? 1))
+      for (const i of MAIN) if (a.seen[i] && b.seen[i]) joints[i] = { total: Math.hypot(...sub(b.at[i], a.at[i])) * 100, pose: Math.hypot(...sub(b.at[i], fitted[i])) * 100 }
+      return { name: photo.name, yaw: photo.view?.yaw ?? 0, pitch: photo.view?.pitch ?? 0, bones, joints, angle: mean(Object.values(bones).map(Math.abs)),
+        total: mean(Object.values(joints).map(j => j.total)), pose: mean(Object.values(joints).map(j => j.pose)) }
+    })
+    return { photos, proportions: ratio }
+  }
+
+  async function compared() {
+    const pairs = [], missed = []
+    for (const photo of known()) {
+      const shot = await look(photo)
+      if (shot.figure) pairs.push({ photo, shot, a: figure(photo.landmarks, photo.visibility, photo.size), b: shot.figure }); else missed.push(photo.name)
+    }
+    if (!pairs.length) throw Error('Распознавание не нашло модель ни на одном рендере')
+    return { pairs, missed, result: measure(pairs) }
+  }
+
+  async function evaluate() { const { result, missed } = await compared(); return { ...result, missed } }
+
+  const LINES = [[11, 12, 24, 23, 11], [11, 13, 15], [12, 14, 16], [23, 25, 27, 31], [24, 26, 28, 32]]
+  function lines(g, f, place, colour) {
+    g.save(); g.strokeStyle = colour; g.fillStyle = colour; g.lineWidth = 2.5; g.lineJoin = 'round'
+    for (const path of LINES) for (let i = 1; i < path.length; i++) if (f.seen[path[i - 1]] && f.seen[path[i]]) { g.beginPath(); g.moveTo(...place(f.px[path[i - 1]])); g.lineTo(...place(f.px[path[i]])); g.stroke() }
+    for (const i of MAIN) if (f.seen[i]) { g.beginPath(); g.arc(...place(f.px[i]), 3.5, 0, 7); g.fill() }
+    g.restore()
+  }
+
+  /** Photo above, model below in the same place and size; or the model over the photo. */
+  async function picture({ mode, lines: marked, width, height }) {
+    const { pairs, missed, result } = await compared(), rows = mode === 'side' ? 2 : 1, columns = Math.min(pairs.length, mode === 'side' ? 8 : 4)
+    const out = document.createElement('canvas'), g = out.getContext('2d')
+    out.width = columns * width; out.height = Math.ceil(pairs.length / columns) * rows * height
+    g.fillStyle = '#5b5d62'; g.fillRect(0, 0, out.width, out.height)
+    for (const [i, { photo, shot, a, b }] of pairs.entries()) {
+      const image = new Image(); image.src = `data:${photo.mime};base64,${photo.data}`; await image.decode()
+      // The model on the photo: the same size and place on average over the joints both show.
+      const both = MAIN.filter(k => a.seen[k] && b.seen[k]), middle = f => mul(both.map(k => f.px[k]).reduce(add), 1 / both.length), ma = middle(a), mb = middle(b)
+      let top = 0, bottom = 0
+      for (const k of both) { const u = sub(a.px[k], ma), v = sub(b.px[k], mb); top += dot(u, v); bottom += dot(v, v) }
+      const size = top / bottom, points = MAIN.filter(k => a.seen[k]).map(k => a.px[k]).concat(both.map(k => add(ma, mul(sub(b.px[k], mb), size))))
+      const xs = points.map(p => p[0]), ys = points.map(p => p[1]), tall = Math.max(...ys) - Math.min(...ys), pad = tall * .12
+      const box = [Math.min(...xs) - pad, Math.min(...ys) - pad * 1.5, Math.max(...xs) + pad, Math.max(...ys) + pad], k = Math.min(width / (box[2] - box[0]), height / (box[3] - box[1]))
+      for (let row = 0; row < rows; row++) {
+        const x = i % columns * width, y = (Math.floor(i / columns) * rows + row) * height
+        const onPhoto = ([px, py]) => [x + width / 2 + (px - (box[0] + box[2]) / 2) * k, y + height / 2 + (py - (box[1] + box[3]) / 2) * k], onModel = p => onPhoto(add(ma, mul(sub(p, mb), size)))
+        g.save(); g.beginPath(); g.rect(x, y, width, height); g.clip()
+        if (!row) g.drawImage(image, ...onPhoto([0, 0]), photo.size[0] * k, photo.size[1] * k)
+        if (row || mode === 'overlay') {
+          g.globalAlpha = mode === 'overlay' ? .55 : 1
+          g.drawImage(await shot.clear(), ...onModel([0, 0]), WIDTH * size * k, HEIGHT * size * k)
+          g.globalAlpha = 1
+        }
+        if (marked) { lines(g, a, onPhoto, '#35e07f'); if (row || mode === 'overlay') lines(g, b, onModel, '#ff8a3d') }
+        if (!row) {
+          const r = result.photos[i], label = `${photo.name}  yaw ${r.yaw}  ${r.angle?.toFixed(1)}°`
+          g.font = '600 14px sans-serif'; g.fillStyle = '#000b'; g.fillRect(x + 6, y + 6, g.measureText(label).width + 14, 24); g.fillStyle = '#fff'; g.fillText(label, x + 13, y + 23)
+        }
+        g.restore()
+      }
+    }
+    return { data: out.toDataURL('image/jpeg', .9).split(',')[1], width: out.width, height: out.height, result: { ...result, missed } }
+  }
+
+  return { evaluate, picture }
+})())

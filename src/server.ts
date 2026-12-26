@@ -8,13 +8,16 @@ import { z } from 'zod'
 import { PoseformApp } from './app.ts'
 import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, type Value } from './controls.ts'
 import { installModel, MIME } from './model-files.ts'
-import { describeEffects, describePose, ENDS, photoPoints, weakJoints, type Effect, type RawPhoto, type Skeleton } from './report.ts'
+import { describeClashes, describeEffects, describeEvaluation, describePose, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type RawPhoto, type Skeleton } from './report.ts'
 import type { Page } from 'playwright'
 
+/** Names of the places in contact.js. */
+const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'belly', 'chest', 'opposite_chest', 'thigh', 'neck_back', 'head_back', 'cheek', 'chin', 'forehead'] as const
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
 const server = new McpServer({ name: 'poseform', version: '0.1.0' }, {
   instructions: `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
-Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose.
+Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections.
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку.
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`,
@@ -259,30 +262,96 @@ function describePhoto(photo: Photo) {
   return `${name}: ракурс ${view.yaw}°, наклон камеры ${view.pitch}°, расхождение ${view.mismatch}°${view.mismatch >= MISMATCH ? ' — многовато: возможно, поза на фото разная или перепутаны стороны тела' : ''}${weak}`
 }
 
+async function readPhotos(path: string | string[], yaws?: number[]) {
+  const paths = [path].flat()
+  if (yaws && yaws.length !== paths.length) throw new Error(`Углов ${yaws.length}, а фото ${paths.length}: нужен один угол на фото`)
+  return Promise.all(paths.map(async p => {
+    const file = absolute(p), mime = MIME[extname(file).toLowerCase()]
+    if (!mime) throw new Error(`${basename(file)}: нужен JPG, PNG, WebP или AVIF`)
+    return { data: (await readFile(file)).toString('base64'), mime, name: basename(file) }
+  }))
+}
+const photoPaths = z.union([z.string(), z.array(z.string()).min(1).max(8)])
+const yawList = z.array(z.number().min(-360).max(360))
+
 server.registerTool('load_reference', {
   title: 'Поза с фото',
   description: 'Распознаёт позу, кисти и мимику человека на фото и переносит на модель. Несколько фото одной и той же позы с разных сторон объединяются: так точнее глубина и видны закрытые части тела. Модель повёрнута так, как на первом фото, и стоит вертикально. Ракурс и наклон камеры подходят для yaw и pitch в render. Сверьте ракурсы в ответе с настоящими: малое расхождение не доказывает, что позы одинаковы. Фото остаются на компьютере, но модели MediaPipe скачиваются из интернета. Ручные правки сохраняются поверх новой позы.',
   inputSchema: {
-    path: z.union([z.string(), z.array(z.string()).min(1).max(8)]).describe('JPG, PNG, WebP или AVIF: один путь или список до 8 ракурсов, первым — главный'),
-    yaws: z.array(z.number().min(-360).max(360)).optional().describe('Известные углы камер в градусах, по одному на фото, как yaw в render: 0 спереди, 90 с её левого бока. Тогда ракурсы не подбираются, ищется только наклон камеры'),
+    path: photoPaths.describe('JPG, PNG, WebP или AVIF: один путь или список до 8 ракурсов, первым — главный'),
+    yaws: yawList.optional().describe('Известные углы камер в градусах, по одному на фото, как yaw в render: 0 спереди, 90 с её левого бока. Тогда ракурсы не подбираются, ищется только наклон камеры'),
     transfer: z.boolean().default(true).describe('false — только распознать'),
     save_points: z.string().optional().describe('Сохранить в .json найденные точки: 2D, 3D и уверенность по каждому фото'),
     overwrite: z.boolean().default(false),
   },
   annotations: { destructiveHint: false, openWorldHint: true },
 }, ({ path, yaws, transfer, save_points, overwrite }) => app.run(async page => {
-  if (yaws && yaws.length !== [path].flat().length) throw new Error(`Углов ${yaws.length}, а фото ${[path].flat().length}: нужен один угол на фото`)
-  const target = save_points && await checkTarget(save_points, '.json', overwrite)
-  const files = await Promise.all([path].flat().map(async p => {
-    const file = absolute(p), mime = MIME[extname(file).toLowerCase()]
-    if (!mime) throw new Error(`${basename(file)}: нужен JPG, PNG, WebP или AVIF`)
-    return { data: (await readFile(file)).toString('base64'), mime, name: basename(file) }
-  }))
+  const files = await readPhotos(path, yaws), target = save_points && await checkTarget(save_points, '.json', overwrite)
   const { photos, transferred, joints }: { photos: Photo[]; transferred: boolean; joints?: number[][] } = await page.evaluate(([f, t, y]) => window.__poseform.reference(f, t, y ?? undefined), [files, transfer, yaws ?? null] as const)
   const report = photos.length === 1 && !yaws ? photos[0].message + (photos[0].recognised ? weakJoints(photos[0]) : '') : photos.map(describePhoto).join('\n')
   if (!photos.some(p => p.recognised)) throw new Error(`Поза не перенесена. ${report}`)
   if (target) await write(target, JSON.stringify(photoPoints(photos, joints), null, 1))
   return text(`${report}${target ? `\nТочки сохранены: ${target}` : ''}\n${transferred ? 'Поза перенесена на модель.' : 'Поза не переносилась.'}`)
+}))
+
+server.registerTool('evaluate_reference', {
+  title: 'Ошибка позы по фото',
+  description: 'Рендерит модель с ракурсов фото, распознаёт её тем же детектором и сравнивает: углы костей в градусах, положение суставов в процентах длины торса, отдельно разница пропорций. Без path берёт фото последнего load_reference. С path и без yaws первое фото считается снятым спереди (yaw 0). Позу не меняет. Одинаковые ошибки распознавания на фото и рендере цифры не покажут: проверяйте и compare_reference.',
+  inputSchema: {
+    path: photoPaths.optional().describe('Другие фото; они распознаются, но поза с них не переносится'),
+    yaws: yawList.optional().describe('Известные углы камер для path'),
+    save_path: z.string().optional().describe('Сохранить все числа в .json'), overwrite: z.boolean().default(false),
+  },
+  annotations: { destructiveHint: false, openWorldHint: true },
+}, ({ path, yaws, save_path, overwrite }) => app.run(async page => {
+  if (yaws && !path) throw new Error('yaws передаются вместе с path')
+  const target = save_path && await checkTarget(save_path, '.json', overwrite)
+  if (path) {
+    const r: { photos: Photo[] } = await page.evaluate(([f, y]) => window.__poseform.reference(f, false, y ?? undefined), [await readPhotos(path, yaws), yaws ?? null] as const)
+    if (!r.photos.some(p => p.recognised)) throw new Error('На этих фото человек не найден')
+  }
+  const result: Evaluation = await page.evaluate(() => window.__poseform.evaluate())
+  if (target) await write(target, JSON.stringify(result, null, 1))
+  return text(describeEvaluation(result) + (target ? `\nСохранено: ${target}` : ''))
+}))
+
+server.registerTool('compare_reference', {
+  title: 'Модель рядом с фото',
+  description: 'Картинка: фото последнего load_reference и модель с тех же ракурсов, в одном масштабе и месте. side — фото сверху, модель снизу; overlay — полупрозрачная модель поверх фото. Зелёные линии — суставы на фото, оранжевые — на модели; в подписи средняя ошибка углов.',
+  inputSchema: {
+    mode: z.enum(['side', 'overlay']).default('side'), lines: z.boolean().default(true).describe('Линии суставов'),
+    width: z.number().int().min(128).max(1024).default(320).describe('Ширина одного кадра'), height: z.number().int().min(128).max(1024).default(480).describe('Высота одного кадра'),
+    save_path: z.string().optional().describe('Также сохранить картинку в .jpg'), overwrite: z.boolean().default(false),
+  },
+  annotations: { destructiveHint: false, openWorldHint: true },
+}, ({ save_path, overwrite, ...o }) => app.run(async page => {
+  const file = save_path && await checkTarget(save_path, '.jpg', overwrite)
+  const shot: { data: string; width: number; height: number; result: Evaluation } = await page.evaluate(a => window.__poseform.picture(a), o)
+  if (file) await write(file, Buffer.from(shot.data, 'base64'))
+  const result = text(`${shot.width}×${shot.height}. ${describeEvaluation(shot.result, true)}${file ? `\nСохранено: ${file}` : ''}`)
+  result.content.push({ type: 'image', data: shot.data, mimeType: 'image/jpeg' })
+  return result
+}))
+
+server.registerTool('check_intersections', {
+  title: 'Пересечения частей тела',
+  description: 'Проверяет, не ушли ли кисти и предплечья в тело, одежду или другую руку, а голень — в другую ногу. Показывает долю части внутри, глубину и куда сдвигать. Одежда с открытыми краями (пиджак, юбка) может давать неточный ответ: проверяйте рендером.',
+  annotations: { readOnlyHint: true, openWorldHint: false },
+}, () => app.run(async page => text(describeClashes(await page.evaluate(() => window.__poseform.intersections()) as Clash[]))))
+
+server.registerTool('place_hand', {
+  title: 'Поставить кисть',
+  description: 'Подбирает плечо, локоть и запястье, чтобы ладонь легла на место на теле, не заходя внутрь. Меняет обычные регуляторы этой руки одним шагом истории, пальцы не трогает. Если место недостижимо, ставит как можно ближе и сообщает промах.',
+  inputSchema: {
+    side: z.enum(['L', 'R']).describe('Рука модели'),
+    target: z.union([z.enum(PLACES), z.object({ bone: z.string().describe('Например Spine0, Pelvis, Head, R_Thigh'), offset: z.array(z.number().min(-150).max(150)).length(3).describe('Сантиметры по осям кости: к левому боку модели, вверх, вперёд') })])
+      .describe('Готовое место (hip, thigh, cheek — на стороне этой руки) или точка относительно кости'),
+    palm: z.enum(['in', 'out', 'keep']).default('in').describe('in — ладонью к телу, out — тыльной стороной, keep — разворот не важен'),
+  },
+  annotations: { destructiveHint: false, openWorldHint: false },
+}, ({ side, target, palm }) => app.run(async page => {
+  const r: { miss: number; changed: Record<string, number>; clash: Clash[] } = await page.evaluate(a => window.__poseform.placeHand(...a), [side, target, palm] as const)
+  return text(`${r.miss < 3 ? 'Кисть на месте' : 'До места не дотянулась'}: промах ${r.miss.toFixed(1)} см.\nРегуляторы: ${json(r.changed)}\n${describeClashes(r.clash)}`)
 }))
 
 server.registerTool('export', {

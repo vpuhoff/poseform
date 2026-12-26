@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import { PoseformApp } from '../src/app.ts'
 import { connect } from './client.ts'
 import { png } from './dae.ts'
-import { photoPoints, weakJoints } from '../src/report.ts'
+import { describeEvaluation, photoPoints, weakJoints } from '../src/report.ts'
 
 // A pose in model axes (x to the person's left, y up, z forward), MediaPipe joint numbers.
 const BODY: Record<number, number[]> = {
@@ -92,6 +92,30 @@ test('recognised points: raw joints, visibility and the merged pose', async () =
   assert.deepEqual(file.photos.map(p => p.recognised), [true, false, true])
   assert.equal(file.photos[0].visibility!.left_wrist, 0); assert.ok(Math.abs(file.photos[0].landmarks!.left_shoulder[0] - .56) < 1e-6)
   assert.ok(file.merged!.left_wrist); assert.match(weakJoints(result.photos[0]), /левое запястье 0\.00/)
+})
+
+test('evaluate and picture: an exact copy has no error, a moved arm is found, proportions are apart', async () => {
+  // The photo is square and the render is 3:4, so the same figure has other fractions there.
+  const figure = (render: boolean, long = 1, change = (p: any[]) => p) => change(photo(0).landmarks[0].map(p => ({ ...p })))
+    .map(p => ({ ...p, y: p.y > .5 ? .5 + (p.y - .5) * long : p.y })).map(p => render ? { ...p, y: .5 + (p.y - .5) * .75 } : p)
+  const bent = (p: any[]) => { p[15].x = p[13].x + .1; p[15].y = p[13].y - .1; return p }
+  const r = await app.run(page => page.evaluate(async ([data, original, same, long, arm]) => {
+    const w = window as any, api = w.__poseform, before = w.detector, out: any = {}
+    const use = (points: any) => { w.detector = async (which: string) => ({ detect: () => ({ landmarks: which === 'Pose' ? [points] : [], worldLandmarks: which === 'Pose' ? [points] : [] }) }) }
+    try {
+      use(original); await api.reference([{ data, mime: 'image/png', name: 'a.png' }], false)
+      use(same); out.same = await api.evaluate(); out.picture = await api.picture({ mode: 'overlay', lines: true, width: 128, height: 160 })
+      use(long); out.long = await api.evaluate()
+      use(arm); out.arm = await api.evaluate()
+    } finally { w.detector = before }
+    return out
+  }, [png.toString('base64'), figure(false), figure(true), figure(true, 1.3), figure(true, 1, bent)] as const))
+  assert.ok(r.same.photos[0].angle < .01 && r.same.photos[0].total < .01, JSON.stringify(r.same.photos[0]))
+  assert.equal(r.picture.width, 128)
+  assert.ok(r.long.photos[0].total > 3 && r.long.photos[0].pose < r.long.photos[0].total / 2, JSON.stringify(r.long.photos[0])); assert.ok(r.long.proportions['бедро'] > 1.1)
+  const worst = Object.entries(r.arm.photos[0].bones as Record<string, number>).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0]
+  assert.equal(worst[0], 'L предплечье'); assert.ok(Math.abs(worst[1]) > 30)
+  assert.match(describeEvaluation(r.arm), /L предплечье/)
 })
 
 test('a joint hidden on one photo is taken from another', async () => {

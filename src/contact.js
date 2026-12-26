@@ -1,0 +1,192 @@
+// Where parts of the model run into each other, and an arm that reaches for a place on the body.
+// A classic script injected after bridge.js; it adds its functions to window.__poseform.
+Object.assign(window.__poseform, (() => {
+  const CM = 100, FINGERS = digits.join('|')
+  const HAND = new RegExp(`^[LR]_(Hand|(${FINGERS})\\d)`), FOREARM = /^[LR]_Forearm/, ARM = new RegExp(`^[LR]_(UpperArm|Forearm|Hand|(${FINGERS})\\d)`), LEG = /^[LR]_(Thigh|Calf|Foot|Toe)/, SHIN = /^[LR]_(Calf|Foot|Toe)/
+  const THIN = /hair|earring|necklace|nail|lash|glasses|hat/i // loose shells, not a volume
+
+  let cache = {}
+  /** Which bone moves each vertex most, and lists of vertices and triangles by body part. */
+  function mesh() {
+    if (cache.model === model) return cache
+    const bone = model.map(({ skin }) => { let top = 0; for (let j = 2; j < skin.length; j += 2) if (skin[j + 1] > skin[top + 1]) top = j; return rig[skin[top]].name })
+    const solid = model.map(v => !THIN.test(v.group ?? ''))
+    return cache = { model, bone, solid, vertices: test => bone.flatMap((b, i) => solid[i] && test(b) ? [i] : []),
+      triangles: test => { const out = []; for (let t = 0; t < indices.length; t += 3) if ([0, 1, 2].every(k => solid[indices[t + k]] && test(bone[indices[t + k]]))) out.push(indices[t], indices[t + 1], indices[t + 2]); return Int32Array.from(out) } }
+  }
+  const at = i => [drawData[i * 8], drawData[i * 8 + 1], drawData[i * 8 + 2]], normalAt = i => [drawData[i * 8 + 3], drawData[i * 8 + 4], drawData[i * 8 + 5]]
+  const body = b => !ARM.test(b)
+  const facing = () => { const f = rotate(B.Spine2.q, Z); return Math.atan2(f[0], f[2]) }
+
+  /** Generalised winding number: about 1 inside a surface and 0 outside, also when it has holes. */
+  function inside(points, triangles, where = at) {
+    const d = drawData, low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
+    for (const i of triangles) for (let k = 0; k < 3; k++) { const v = d[i * 8 + k]; if (v < low[k]) low[k] = v; if (v > high[k]) high[k] = v }
+    return points.filter(p => {
+      const [x, y, z] = where(p)
+      if (x < low[0] || y < low[1] || z < low[2] || x > high[0] || y > high[1] || z > high[2]) return false
+      let sum = 0
+      for (let t = 0; t < triangles.length; t += 3) {
+        const i = triangles[t] * 8, j = triangles[t + 1] * 8, k = triangles[t + 2] * 8
+        const ax = d[i] - x, ay = d[i + 1] - y, az = d[i + 2] - z, bx = d[j] - x, by = d[j + 1] - y, bz = d[j + 2] - z, cx = d[k] - x, cy = d[k + 1] - y, cz = d[k + 2] - z
+        const la = Math.sqrt(ax * ax + ay * ay + az * az), lb = Math.sqrt(bx * bx + by * by + bz * bz), lc = Math.sqrt(cx * cx + cy * cy + cz * cz)
+        sum += Math.atan2(ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx),
+          la * lb * lc + (ax * bx + ay * by + az * bz) * lc + (bx * cx + by * cy + bz * cz) * la + (cx * ax + cy * ay + cz * az) * lb)
+      }
+      return Math.abs(sum) / (2 * Math.PI) > .5
+    })
+  }
+
+  function nearest(p, vertices) {
+    let best = -1, distance = Infinity
+    for (const i of vertices) { const o = i * 8, x = drawData[o] - p[0], y = drawData[o + 1] - p[1], z = drawData[o + 2] - p[2], s = x * x + y * y + z * z; if (s < distance) { distance = s; best = i } }
+    return { i: best, distance: Math.sqrt(distance) }
+  }
+
+  const PAIRS = ['L', 'R'].flatMap(s => {
+    const own = r => b => b.startsWith(s + '_') && r.test(b), other = r => b => !b.startsWith(s + '_') && r.test(b)
+    return [[s + ' кисть', own(HAND), body, 'тело или одежда'], [s + ' предплечье', own(FOREARM), body, 'тело или одежда'], [s + ' кисть', own(HAND), other(ARM), 'другая рука'], ...(s === 'L' ? [['L голень и стопа', own(SHIN), other(LEG), 'другая нога']] : [])]
+  })
+
+  // To the model's left, up, forward.
+  const WAYS = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0], [.7, 0, .7], [-.7, 0, .7], [.7, 0, -.7], [-.7, 0, -.7]]
+  /** The shortest shift, of those tried, that frees the part; null if none does. */
+  function wayOut(all, triangles) {
+    const points = all.filter((_, i) => i % Math.ceil(all.length / 24) === 0), turned = axis(Y, facing())
+    for (const size of [.02, .04, .07, .11, .16]) {
+      const left = WAYS.map(way => { const shift = rotate(turned, mul(way, size)); return { way, count: inside(points, triangles, i => add(at(i), shift)).length } }).sort((a, b) => a.count - b.count)[0]
+      if (left.count <= 1) return mul(left.way, size * CM)
+    }
+    return null
+  }
+
+  /** Parts that are inside others: how much of the part, how deep and, if asked, which way is out. */
+  function intersections(only, exits = true) {
+    const m = mesh(), out = []
+    for (const [part, moving, obstacle, into] of PAIRS) {
+      if (only && !part.startsWith(only + ' ')) continue
+      const all = m.vertices(moving), points = all.filter((_, i) => i % Math.ceil(all.length / 260) === 0), triangles = m.triangles(obstacle), found = inside(points, triangles)
+      if (!found.length) continue
+      const surface = m.vertices(obstacle), deepest = found.map(p => nearest(at(p), surface)).reduce((a, b) => b.distance > a.distance ? b : a)
+      out.push({ part, into, near: m.bone[deepest.i], share: found.length / points.length, depth: deepest.distance * CM, way: exits && deepest.distance * CM >= .7 ? wayOut(all, triangles) : null })
+    }
+    return out
+  }
+
+  // ---------- Reaching ----------
+  // Bone, shift from it, and the direction in which to look for the surface; x points to the side of the hand.
+  const PLACES = {
+    lower_back: ['Spine0', [.04, 0, 0], [0, 0, -1]], upper_back: ['Spine1', [.05, .05, 0], [0, 0, -1]], hip: ['Pelvis', [0, .03, 0], [1, 0, 0]], hip_front: ['Pelvis', [0, .02, 0], [.6, 0, .8]], hip_back: ['Pelvis', [0, -.04, 0], [.45, 0, -.9]],
+    belly: ['Spine0', [0, .02, 0], [0, 0, 1]], chest: ['Spine2', [0, -.03, 0], [0, 0, 1]], opposite_chest: ['Spine2', [-.09, 0, 0], [0, 0, 1]], thigh: ['Thigh', [0, -.08, 0], [.25, 0, 1]],
+    neck_back: ['Neck', [0, .03, 0], [0, 0, -1]], head_back: ['Head', [0, .1, 0], [0, 0, -1]], cheek: ['Head', [0, .02, 0], [.75, 0, .65]], chin: ['Head', [0, -.02, 0], [0, -.35, 1]], forehead: ['Head', [0, .11, 0], [0, 0, 1]],
+  }
+
+  /** The outermost point of the body along a ray, with the direction the surface faces. */
+  function surfaceAlong(from, way) {
+    const t = mesh().triangles(body), hits = []
+    for (let k = 0; k < t.length; k += 3) {
+      const [a, b, c] = [at(t[k]), at(t[k + 1]), at(t[k + 2])], e = sub(b, a), f = sub(c, a), p = cross(way, f), det = dot(e, p)
+      if (Math.abs(det) < 1e-12) continue
+      const s = sub(from, a), u = dot(s, p) / det, q = cross(s, e), v = dot(way, q) / det, far = dot(f, q) / det
+      if (u >= 0 && v >= 0 && u + v <= 1 && far > 0 && far < .4) hits.push({ far, normal: [0, 1, 2].map(i => normalAt(t[k + i])).reduce(add) })
+    }
+    if (!hits.length) return null
+    const hit = hits.reduce((a, b) => b.far > a.far ? b : a), normal = unit(hit.normal)
+    return { point: add(from, mul(way, hit.far)), normal: dot(normal, way) > .2 ? normal : way }
+  }
+
+  const joint = name => sub(B[name].pos, [0, ground, 0])
+  const angleBetween = (a, b) => Math.acos(clamp(dot(unit(a), unit(b)), -1, 1)) / RAD
+
+  /**
+   * Finds the arm controls that bring the palm to a place. Only ordinary controls change, so the result can be edited further.
+   * target: a name from PLACES or { bone, offset } in centimetres along the axes of the bone (to the model's left, up, forward).
+   */
+  function placeHand(side, target, palm) {
+    const s = side === 'L' ? 1 : -1, m = mesh(), own = n => side + '_' + n
+    let point, normal
+    if (typeof target === 'string') {
+      let [bone, shift, way] = PLACES[target]
+      if (!B[bone]) bone = own(bone)
+      const put = ([x, y, z]) => rotate(B[bone].q, [x * s, y, z]), hit = surfaceAlong(add(joint(bone), put(shift)), unit(put(way)))
+      if (!hit) throw Error(`На этой модели не нашлась поверхность для ${target}`)
+      point = hit.point; normal = hit.normal
+    } else {
+      if (!B[target.bone]) throw Error(`Нет кости ${target.bone}. Есть: ${rig.map(b => b.name).filter(n => !n.startsWith('CAS_')).join(', ')}`)
+      point = add(joint(target.bone), rotate(B[target.bone].q, mul(target.offset, 1 / CM)))
+      normal = normalAt(nearest(point, m.vertices(body)).i)
+    }
+
+    const rest = (a, b) => unit(sub(B[own(b)].rest, B[own(a)].rest)), palmRest = mul(unit(cross(rest('Hand', 'Mid0'), rest('Pinky0', 'Index0'))), s)
+    // Only what is visible counts: a shirt under a jacket would let the hand slip between them.
+    const near = [], shell = []
+    for (const [n, i] of m.vertices(body).entries()) { const close = Math.hypot(...sub(at(i), point)) < .3; if (close && n % 2 === 0) near.push(i); else if (!close && n % 3 === 0) shell.push(i) }
+    const hidden = new Set(inside(near, m.triangles(body), i => add(at(i), mul(normalAt(i), .006))))
+    shell.push(...near.filter(i => !hidden.has(i)))
+    const shellAt = shell.map(at), shellNormal = shell.map(normalAt)
+    // Distance to the body, negative inside: from the nearest vertex along the way it faces.
+    const clearance = p => { let best = 0, d = Infinity; for (let i = 0; i < shellAt.length; i++) { const q = shellAt[i], x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2], n = x * x + y * y + z * z; if (n < d) { d = n; best = i } } return dot(sub(p, shellAt[best]), shellNormal[best]) }
+    const KEYS = ['arm_lift', 'arm_forward', 'arm_roll', 'elbow_bend', 'elbow_twist', 'palm_bend', 'palm_side'], ids = KEYS.map(k => k.replace('_', `_${side}_`))
+    const limits = ids.map(id => { const f = regions.flatMap(r => r.configs[side] ?? []).find(f => f.id === id); return [f.min, f.max] })
+    const start = ids.map(id => state[id]), floor = ground, wholeModel = model
+    const set = v => ids.forEach((id, i) => { state[id] = v[i] })
+    const pos = name => sub(B[own(name)].pos, [0, floor, 0])
+
+    function arm() {
+      const hand = pos('Hand'), palmWay = rotate(B[own('Hand')].q, palmRest), middle = mix(hand, pos('Mid0'), .6)
+      return { hand, palmWay, touch: add(middle, mul(palmWay, palm === 'out' ? -.013 : .013)) }
+    }
+    let spare = 0 // extra distance to the body for a second attempt
+    function residuals(v) {
+      set(v); solve()
+      const { hand, palmWay, touch } = arm(), elbow = pos('Forearm'), shoulder = pos('UpperArm'), r = mul(sub(touch, add(point, mul(normal, .004 + spare / 2))), CM)
+      if (palm !== 'keep') r.push(...mul(palm === 'out' ? sub(palmWay, normal) : add(palmWay, normal), 5))
+      for (const [p, room] of [[elbow, .05], [mix(elbow, hand, .5), .045], [hand, .025], [pos('Mid0'), .012], [pos('Mid2'), .01], [pos('Index2'), .01], [pos('Pinky2'), .01], [pos('Thumb2'), .008]]) r.push(Math.max(0, room + spare - clearance(p)) * CM * .8)
+      r.push(Math.max(0, angleBetween(sub(elbow, shoulder), sub(hand, elbow)) - 140) * .3, Math.max(0, angleBetween(sub(hand, elbow), sub(pos('Mid0'), hand)) - 60) * .2)
+      v.forEach((x, i) => r.push((x - start[i]) * .02))
+      return r
+    }
+    const cost = r => r.reduce((a, x) => a + x * x, 0)
+
+    function descend(v) {
+      let r = residuals(v), c = cost(r), damping = 1
+      for (let step = 0; step < 45; step++) {
+        const J = v.map((x, i) => { const w = [...v], h = x + 1 > limits[i][1] ? -1 : 1; w[i] += h; const q = residuals(w); return q.map((y, k) => (y - r[k]) / h) })
+        const g = J.map(j => -j.reduce((a, x, k) => a + x * r[k], 0)), H = J.map(a => J.map(b => a.reduce((t, x, k) => t + x * b[k], 0)))
+        let better = false
+        for (let tries = 0; tries < 6 && !better; tries++) {
+          const d = __views.linear(H.map((row, i) => row.map((x, k) => i === k ? x * (1 + damping) + 1e-6 : x)), g.map(x => [x])).flat()
+          const w = v.map((x, i) => clamp(x + clamp(d[i], -25, 25), ...limits[i])), q = residuals(w), n = cost(q)
+          if (n < c - 1e-7) { better = c - n > 1e-4 * c; v = w; r = q; c = n; damping = Math.max(.01, damping / 4); break }
+          damping *= 5
+        }
+        if (!better) break
+      }
+      return { v: v.map(Math.round), c }
+    }
+
+    /** solve() without the mesh moves only the bones, which is much faster. */
+    const search = starts => {
+      try { model = []; return starts.map(descend).sort((a, b) => a.c - b.c) } finally { model = wholeModel; set(start); drawData = solve() }
+    }
+    // The search knows the arm as a few points; the finished candidates are checked with the whole hand.
+    const judge = list => list.map(t => {
+      set(t.v); drawData = solve()
+      const { touch } = arm(), miss = Math.hypot(...sub(touch, add(point, mul(normal, .004)))) * CM
+      return { ...t, score: miss ** 2 + t.c / 2 + intersections(side, false).reduce((a, h) => a + h.share * h.depth * 25, 0) }
+    }).sort((a, b) => a.score - b.score)
+    const shifts = [[0, 0, 0, 0], [0, -50, 0, 40], [0, 50, 0, 60], [40, 0, 0, 60], [40, -50, 60, 70], [40, -50, -60, 70], [30, 60, 60, 80], [30, 60, -60, 80]]
+    const tries = search(shifts.map(d => start.map((x, i) => clamp(x + (d[i] ?? 0), ...limits[i]))))
+    let judged = judge(tries.filter((t, i) => i < 3 && t.c < tries[0].c * 3 + 20))
+    for (spare of [.01, .02]) {
+      if (judged[0].score - judged[0].c / 2 < 3) break
+      judged = [...judged, ...judge(search([judged[0].v]))].sort((a, b) => a.score - b.score)
+    }
+    set(start); drawData = solve()
+    __poseform.apply(Object.fromEntries(ids.map((id, i) => [id, judged[0].v[i]])))
+    const now = arm()
+    return { miss: Math.hypot(...sub(now.touch, add(point, mul(normal, .004)))) * CM, changed: Object.fromEntries(ids.map((id, i) => [id, judged[0].v[i]]).filter(([, v], i) => v !== start[i])), clash: intersections(side) }
+  }
+
+  return { intersections, placeHand }
+})())

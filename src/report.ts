@@ -49,13 +49,45 @@ export function describePose(s: Skeleton, fingers = false) {
   return lines.join('\n')
 }
 
+const WAYS = [['к левому боку модели', 'к правому боку модели'], ['вверх', 'вниз'], ['вперёд', 'назад']]
+/** A shift in centimetres in words, the largest part first. */
+const shift = (v: V, least = .3) => v.map((x, i) => ({ size: Math.abs(x), word: WAYS[i][x > 0 ? 0 : 1] })).filter(p => p.size >= least).sort((a, b) => b.size - a.size).map(p => `${p.word} ${p.size.toFixed(1)}`).join(', ')
+
+export interface Clash { part: string; into: string; near: string; share: number; depth: number; way: V | null }
+export function describeClashes(list: Clash[]) {
+  const real = list.filter(c => c.depth >= .7)
+  if (!real.length) return list.length ? 'Пересечений нет, есть только касания до 0,7 см.' : 'Пересечений нет.'
+  return ['Пересечения:', ...real.map(c => `${c.part} → ${c.into} (у ${c.near}): внутри ${Math.round(c.share * 100)}%, глубина до ${c.depth.toFixed(1)} см, ${c.way ? `освободится, если сдвинуть: ${shift(c.way)} см` : 'простым сдвигом до 16 см не освободить'}`)].join('\n')
+}
+
+export interface Evaluation {
+  photos: { name: string; yaw: number; pitch: number; bones: Record<string, number>; joints: Record<string, { total: number; pose: number }>; angle: number | null; total: number | null; pose: number | null }[]
+  proportions: Record<string, number>; missed: string[]
+}
+export function describeEvaluation({ photos, proportions, missed }: Evaluation, short = false) {
+  const all = (pick: (p: Evaluation['photos'][number]) => number | null) => { const v = photos.map(pick).filter(x => x !== null); return v.length ? (v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : '—' }
+  const n = (v: number | null) => v === null ? '—' : v.toFixed(1)
+  const head = `Средняя ошибка: углы костей ${all(p => p.angle)}°, суставы ${all(p => p.pose)}% торса без учёта пропорций (${all(p => p.total)}% вместе с ними).`
+  const lost = missed.length ? `\nНа рендере с этих ракурсов модель не распозналась: ${missed.join(', ')}.` : ''
+  if (short) return head + lost
+  const names = [...new Set(photos.flatMap(p => Object.keys(p.bones)))]
+  const bones = names.map(name => {
+    const seen = photos.filter(p => name in p.bones), size = (p: typeof photos[number]) => Math.abs(p.bones[name]), worst = seen.reduce((a, b) => size(b) > size(a) ? b : a)
+    return { name, mean: seen.reduce((s, p) => s + size(p), 0) / seen.length, worst, max: size(worst), count: seen.length }
+  }).sort((a, b) => b.mean - a.mean)
+  const built = Object.entries(proportions).filter(([k, r]) => k !== 'торс' && Math.abs(r - 1) >= .05).map(([k, r]) => `${k} ${r > 1 ? 'длиннее' : 'короче'} на ${Math.round(Math.abs(r - 1) * 100)}%`)
+  return [head, 'Одно и то же распознавание само колеблется на 2–4°, меньшие ошибки не показательны.' + lost, '', 'По ракурсам (углы; суставы без пропорций / с ними):',
+    ...photos.map(p => `${p.name}, yaw ${p.yaw}: ${n(p.angle)}°; ${n(p.pose)}% / ${n(p.total)}%`), '', 'По костям, от худших (среднее; максимум и где):',
+    ...bones.map(b => `${b.name}: ${b.mean.toFixed(1)}°; ${b.max.toFixed(1)}° на ${b.worst.name}${b.count < photos.length ? ` (видно на ${b.count} из ${photos.length})` : ''}`), '',
+    `Пропорции модели относительно торса: ${built.join(', ') || 'почти как на фото'}. Это не ошибка позы.`].join('\n')
+}
+
 const JOINTS: Record<string, string> = { Hand: 'кисть', Thumb2: 'большой палец', Mid2: 'кончик пальцев', Foot: 'стопа', Toe: 'носок', Head: 'голова', CAS_NoseTip: 'нос' }
 export function describeEffects(list: Effect[]) {
-  const words = [['к левому боку модели', 'к правому боку модели'], ['вверх', 'вниз'], ['вперёд', 'назад']]
   return ['Что даст +10 сейчас, в сантиметрах; стороны считаются от груди модели. Минус действует примерно наоборот, на больших углах направление меняется.', ...list.map(e => {
-    const parts = e.moved.map((v, i) => ({ v: Math.abs(v * 100), word: words[i][v > 0 ? 0 : 1] })).filter(p => p.v >= .3).sort((a, b) => b.v - a.v)
+    const moved = shift(e.moved.map(v => v * 100))
     const joint = e.joint.replace(/^[LR]_/, '')
-    return `${e.id} (${e.label}, сейчас ${e.value}): ${JOINTS[joint] ?? 'кончик пальца'} ${parts.length ? parts.map(p => `${p.word} ${p.v.toFixed(1)}`).join(', ') : 'почти не сдвигается'}`
+    return `${e.id} (${e.label}, сейчас ${e.value}): ${JOINTS[joint] ?? 'кончик пальца'} ${moved || 'почти не сдвигается'}`
   })].join('\n')
 }
 
