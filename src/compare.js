@@ -19,14 +19,25 @@ Object.assign(window.__poseform, (() => {
     return { px: at, seen, at: Object.fromEntries(Object.entries(at).map(([k, p]) => [k, mul(sub(p, at.hips), 1 / torso)])) }
   }
 
+  const releaseCanvas = canvas => { canvas.width = canvas.height = 0 }
+  /** A capture decoded without an <img>: Chromium keeps those frames after the element is dropped. */
+  async function bitmapOf(data, mime) {
+    const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+    return createImageBitmap(new Blob([bytes], { type: mime }))
+  }
+
   /** The model from the camera angle of a photo, seen by the same detector as the photo. */
   async function look(photo) {
     const o = { width: WIDTH, height: HEIGHT, columns: 1, views: [{ yaw: photo.view?.yaw ?? 0, pitch: photo.view?.pitch ?? 0, label: '' }], zoom: 1, grid: false, floor: false, labels: false, skeleton: false, mime: 'image/png' }
-    const picture = async background => { const image = new Image(); image.src = 'data:image/png;base64,' + __poseform.capture({ ...o, background }).data; await image.decode(); return image }
+    const picture = async background => bitmapOf(__poseform.capture({ ...o, background }).data, 'image/png')
     const canvas = document.createElement('canvas'); canvas.width = WIDTH; canvas.height = HEIGHT
-    canvas.getContext('2d').drawImage(await picture('#8a8d92'), 0, 0)
+    const shown = await picture('#8a8d92')
+    canvas.getContext('2d').drawImage(shown, 0, 0)
+    shown.close()
     const found = (await detector('Pose')).detect(canvas).landmarks?.[0]
-    return { clear: () => picture(null), figure: found && figure(found.map(xyz), found.map(p => p.visibility ?? 1), [WIDTH, HEIGHT]) }
+    const figureOf = found && figure(found.map(xyz), found.map(p => p.visibility ?? 1), [WIDTH, HEIGHT])
+    releaseCanvas(canvas)
+    return { clear: () => picture(null), figure: figureOf }
   }
 
   function known() {
@@ -194,7 +205,7 @@ Object.assign(window.__poseform, (() => {
     out.width = columns * width; out.height = Math.ceil(pairs.length / columns) * rows * height
     g.fillStyle = '#5b5d62'; g.fillRect(0, 0, out.width, out.height)
     for (const [i, { photo, shot, a, b }] of pairs.entries()) {
-      const image = new Image(); image.src = `data:${photo.mime};base64,${photo.data}`; await image.decode()
+      const image = await bitmapOf(photo.data, photo.mime)
       // The model on the photo: the same size and place on average over the joints both show.
       const both = MAIN.filter(k => a.seen[k] && b.seen[k]), middle = f => mul(both.map(k => f.px[k]).reduce(add), 1 / both.length), ma = middle(a), mb = middle(b)
       let top = 0, bottom = 0
@@ -209,7 +220,9 @@ Object.assign(window.__poseform, (() => {
         if (!row) g.drawImage(image, ...onPhoto([0, 0]), photo.size[0] * k, photo.size[1] * k)
         if (row || mode === 'overlay') {
           g.globalAlpha = mode === 'overlay' ? .55 : 1
-          g.drawImage(await shot.clear(), ...onModel([0, 0]), WIDTH * size * k, HEIGHT * size * k)
+          const clear = await shot.clear()
+          g.drawImage(clear, ...onModel([0, 0]), WIDTH * size * k, HEIGHT * size * k)
+          clear.close()
           g.globalAlpha = 1
         }
         if (marked) { lines(g, a, onPhoto, '#35e07f'); if (row || mode === 'overlay') lines(g, b, onModel, '#ff8a3d') }
@@ -219,8 +232,11 @@ Object.assign(window.__poseform, (() => {
         }
         g.restore()
       }
+      image.close()
     }
-    return { data: out.toDataURL('image/jpeg', .9).split(',')[1], width: out.width, height: out.height, result: { ...result, missed } }
+    const shot = { data: out.toDataURL('image/jpeg', .9).split(',')[1], width: out.width, height: out.height, result: { ...result, missed } }
+    releaseCanvas(out)
+    return shot
   }
 
   return { evaluate, picture, refine }

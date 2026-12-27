@@ -277,7 +277,9 @@ window.__models = (() => {
       // WebGL 1 has mipmaps only for power-of-two sizes.
       const limit = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE)), pot = n => Math.min(limit, 2 ** Math.round(Math.log2(n)))
       const w = pot(image.width), h = pot(image.height)
-      return w === image.width && h === image.height ? image : await createImageBitmap(file, { ...options, resizeWidth: w, resizeHeight: h, resizeQuality: 'high' })
+      if (w === image.width && h === image.height) return image
+      image.close()
+      return await createImageBitmap(file, { ...options, resizeWidth: w, resizeHeight: h, resizeQuality: 'high' })
     } catch { throw Error(`Не удалось открыть текстуру ${file.name}`) }
   }
   function texture(image, colour) {
@@ -295,7 +297,9 @@ window.__models = (() => {
   }
   function sampler(image) {
     if (!image) return () => NEUTRAL.diffuse
-    const { width, height } = image, p = canvasOf(image).getContext('2d').getImageData(0, 0, width, height).data
+    const { width, height } = image, canvas = canvasOf(image)
+    const p = canvas.getContext('2d').getImageData(0, 0, width, height).data
+    canvas.width = canvas.height = 0
     return ([u, v]) => { const i = 4 * (clamp(Math.floor(v * height), 0, height - 1) * width + clamp(Math.floor(u * width), 0, width - 1)); return [p[i], p[i + 1], p[i + 2]] }
   }
 
@@ -328,11 +332,16 @@ window.__models = (() => {
   async function install(source, chosen, slot = CUSTOM) {
     const parsed = source === slots[slot]?.source ? slots[slot] : parse(source.dae)
     const images = await Promise.all(ROLES.map(r => chosen[r] && decode(chosen[r])))
-    let png = null
-    if (chosen.diffuse) png = URL.createObjectURL(chosen.diffuse.type === 'image/png' ? chosen.diffuse
-      : await new Promise(ok => canvasOf(images[0]).toBlob(ok, 'image/png')))
-    const next = { ...parsed, source, chosen, png, verts: parsed.verts.map(({ color, ...v }) => v) }
-    if (gl) next.gl = images.map((image, i) => texture(image, NEUTRAL[ROLES[i]])); else next.sampler = sampler(images[0])
+    let png = null, next
+    try {
+      if (chosen.diffuse) png = URL.createObjectURL(chosen.diffuse.type === 'image/png' ? chosen.diffuse
+        : await new Promise(ok => {
+          const canvas = canvasOf(images[0])
+          canvas.toBlob(blob => { canvas.width = canvas.height = 0; ok(blob) }, 'image/png')
+        }))
+      next = { ...parsed, source, chosen, png, verts: parsed.verts.map(({ color, ...v }) => v) }
+      if (gl) next.gl = images.map((image, i) => texture(image, NEUTRAL[ROLES[i]])); else next.sampler = sampler(images[0])
+    } finally { for (const image of images) image?.close() }
     const previous = slots[slot], sex = state.sex
     const dispose = m => { if (m?.png) URL.revokeObjectURL(m.png); if (gl) m?.gl.forEach(t => gl.deleteTexture(t)) }
     try {

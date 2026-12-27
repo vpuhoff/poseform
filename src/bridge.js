@@ -7,6 +7,88 @@ window.__poseform = (() => {
   }
   const FLAGS = { mirror: 'Отразить позу', texture: 'Текстуры', bones: 'Скелет' }
   const clone = v => structuredClone(v)
+  const releaseCanvas = canvas => { canvas.width = canvas.height = 0 }
+
+  // Chromium keeps the previous decoded frame of <img> when src changes, even after the blob URL is revoked.
+  // The photo is shown on a canvas instead: each frame is drawn from an ImageBitmap, and the bitmap is closed.
+  function photoSurface() {
+    const current = document.getElementById('ref')
+    if (current instanceof HTMLCanvasElement) return current
+    const canvas = document.createElement('canvas')
+    canvas.id = 'ref'
+    canvas.onload = current.onload
+    let shown = current.getAttribute('src') || '', ready = Promise.resolve()
+    if (current.naturalWidth) {
+      canvas.width = current.naturalWidth; canvas.height = current.naturalHeight
+      canvas.getContext('2d').drawImage(current, 0, 0)
+    }
+    const draw = async src => {
+      if (!src) { releaseCanvas(canvas); return }
+      const bitmap = await createImageBitmap(await (await fetch(src)).blob())
+      canvas.width = bitmap.width; canvas.height = bitmap.height
+      canvas.getContext('2d').drawImage(bitmap, 0, 0)
+      bitmap.close()
+      canvas.onload?.(new Event('load'))
+    }
+    Object.defineProperties(canvas, {
+      naturalWidth: { get: () => canvas.width },
+      naturalHeight: { get: () => canvas.height },
+      src: {
+        get: () => shown,
+        set: value => {
+          shown = String(value)
+          // pick() draws the bitmap itself and only marks src so a failed open can be noticed.
+          ready = shown.startsWith('bitmap:') ? Promise.resolve() : draw(shown).catch(() => {})
+        },
+      },
+      decode: { value: () => ready },
+    })
+    current.replaceWith(canvas)
+    return canvas
+  }
+  photoSurface()
+
+  const openDetector = detector
+  detector = async which => {
+    const engine = await openDetector(which)
+    return { detect(image) {
+      const result = engine.detect(image)
+      // PoseLandmarkerResult holds native buffers until close(). Face and hand results have no close.
+      if (typeof result?.close === 'function') queueMicrotask(() => result.close())
+      return result
+    } }
+  }
+
+  const nativeAnalyze = analyze
+  analyze = async function () {
+    const made = [], create = document.createElement
+    document.createElement = function (tag, options) {
+      const el = create.call(document, tag, options)
+      if (String(tag).toLowerCase() === 'canvas') made.push(el)
+      return el
+    }
+    try { return await nativeAnalyze() }
+    finally {
+      document.createElement = create
+      for (const canvas of made) if (!canvas.isConnected) releaseCanvas(canvas)
+    }
+  }
+
+  pick = async function (file) {
+    if (!file) return
+    if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type)) return toast('Выберите JPG, PNG, WebP или AVIF')
+    let bitmap
+    try { bitmap = await createImageBitmap(file) }
+    catch { return toast('Не удалось открыть фото') }
+    const surface = photoSurface()
+    surface.width = bitmap.width; surface.height = bitmap.height
+    surface.getContext('2d').drawImage(bitmap, 0, 0)
+    // recognise() treats an unchanged src as a failed open.
+    surface.src = `bitmap:${file.name}:${bitmap.width}x${bitmap.height}:${performance.now()}`
+    bitmap.close()
+    $('badge').hidden = false; $('badge').textContent = surface.width + ' × ' + surface.height; $('demo').hidden = false
+    await analyze()
+  }
 
   function controls() {
     const list = Object.entries(GENERAL).map(([id, [label, min, max, unit]]) =>
@@ -179,7 +261,9 @@ window.__poseform = (() => {
       Object.assign(camera, saved.camera); state.bones = saved.bones; state.texture = saved.texture; tracked = saved.tracked
       paint()
     }
-    return { data: out.toDataURL(o.mime, .9).split(',')[1], width: out.width, height: out.height }
+    const shot = { data: out.toDataURL(o.mime, .9).split(',')[1], width: out.width, height: out.height }
+    releaseCanvas(out)
+    return shot
   }
 
   async function base64(blob) {
@@ -211,7 +295,9 @@ window.__poseform = (() => {
     g.drawImage(img, -left * 768 / side, -top * 768 / side, w * 768 / side, h * 768 / side)
     const whole = list => list?.map(points => points.map(p => ({ ...p, x: (left + p.x * side) / w, y: (top + p.y * side) / h, z: p.z * side / w })))
     const r = engine.detect(part)
-    return { ...r, landmarks: whole(r.landmarks), faceLandmarks: whole(r.faceLandmarks) }
+    const found = { ...r, landmarks: whole(r.landmarks), faceLandmarks: whole(r.faceLandmarks) }
+    releaseCanvas(part)
+    return found
   }
 
   async function recognise({ data, mime, name }) {
