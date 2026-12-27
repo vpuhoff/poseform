@@ -50,7 +50,7 @@ export class PoseformApp {
     this.#browser = await chromium.launch({
       headless: this.#headless,
       // Without a GPU Chromium needs this flag to provide WebGL in software.
-      // Poseform.html is opened as file://; without the second flag Chromium blocks sibling files.
+      // Poseform.html is opened as file://; without the second flag Chromium blocks files in app/css, app/js and app/static.
       args: ['--enable-unsafe-swiftshader', '--allow-file-access-from-files', ...(this.#headless ? [] : ['--window-size=1440,950'])],
     })
     const page = await this.#browser.newPage({ viewport: this.#headless ? { width: 1400, height: 900 } : null })
