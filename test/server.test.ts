@@ -187,7 +187,7 @@ test('export_sims4: a package and a clip with the pose, checked joint by joint',
 })
 
 test('comparing needs photos', async () => {
-  await fails('evaluate_reference', {}, /Сначала вызовите load_reference/); await fails('compare_reference', {}, /load_reference/); await fails('refine_to_reference', { region: 'arm', side: 'L' }, /load_reference/)
+  await fails('evaluate_reference', {}, /Сначала вызовите load_reference/); await fails('compare_reference', {}, /load_reference/); await fails('refine_to_reference', { region: 'arm', side: 'L' }, /load_reference/); await fails('refine_face_to_reference', {}, /load_reference/)
   await fails('evaluate_reference', { yaws: [0] }, /вместе с path/)
 })
 

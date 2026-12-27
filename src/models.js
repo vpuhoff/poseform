@@ -1,6 +1,6 @@
 // Custom models for Poseform: COLLADA (.dae) with the Sims 4 rig plus loose texture images.
 // A classic script injected before bridge.js. It replaces a few of the app's global functions
-// (geometry, glb, ondrop) at run time; Poseform.html stays unmodified.
+// (geometry, glb, ondrop) at run time.
 // A loaded model is state.sex === 2, so the model buttons, history and saved poses work as they are.
 // The server also puts a model in place of the built-in male one, state.sex === 1.
 window.__models = (() => {

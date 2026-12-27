@@ -184,14 +184,34 @@ test('a face and a hand too small for the whole photo are found on an enlarged p
       : { faceLandmarks: [Array.from({ length: 478 }, (_, i) => i === 33 ? at(.4, .45) : i === 263 ? at(.6, .45) : i === 152 ? at(.5, .7) : at(.5, .5))], faceBlendshapes: [{ categories: [{ categoryName: 'jawOpen', score: .7 }] }] } })
     try {
       await w.__poseform.reference([{ data, mime: 'image/png', name: 'a.png' }], true)
-      const { left, left2, right2, points, expr } = w.__poseform.snapshot().pose
+      const { left, left2, right2, points, expr, face } = w.__poseform.snapshot().pose
       w.__poseform.history(-1, 1)
-      return { left: !!left, left2, right2, points, expr }
+      return { left: !!left, left2, right2, points, expr, face }
     } finally { w.detector = original }
   }, [png.toString('base64'), photo(0)] as const))
   assert.equal(r.expr.jawOpen, .7)
+  assert.equal(r.face.length, 478)
   const near = (a: number[], b: number[]) => a.slice(0, 2).forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-6, `${a} ${b}`))
   near(r.left2[0], r.points[15]); near(r.right2[0], r.points[16]) // mapped back to the whole photo
+})
+
+test('photo brows move the inner, middle and outer bones separately', async () => {
+  const moved = await app.run(page => page.evaluate(() => {
+    const api = (window as any).__poseform, saved = api.snapshot()
+    const height = (expr: object) => {
+      api.apply({ face: 100 }, { expr, points: {}, aspect: 1 })
+      const bones = JSON.parse(api.exportJson()).bones
+      return ['L_InBrow', 'L_MidBrow', 'L_OutBrow', 'R_OutBrow'].map(name => bones.find((b: { name: string }) => b.name === name).position[1])
+    }
+    try {
+      const rest = height({}), outer = height({ browOuterUpLeft: 1 }), inner = height({ browInnerUp: 1 })
+      return { outer: outer.map((y: number, i: number) => y - rest[i]), inner: inner.map((y: number, i: number) => y - rest[i]) }
+    } finally { api.apply(saved.state, saved.pose) }
+  }))
+  assert.ok(moved.outer[2] > .008, `outer ${moved.outer}`)
+  assert.ok(moved.outer[1] > .003 && moved.outer[1] < moved.outer[2], `middle ${moved.outer}`)
+  assert.ok(Math.abs(moved.outer[0]) < .001 && Math.abs(moved.outer[3]) < .001, `other bones ${moved.outer}`)
+  assert.ok(moved.inner[0] > .008 && moved.inner[1] > .003 && Math.abs(moved.inner[2]) < .001, `inner ${moved.inner}`)
 })
 
 test('load_reference checks every file before starting', async () => {

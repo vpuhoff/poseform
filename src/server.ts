@@ -11,7 +11,7 @@ import { readBlend } from './blender.ts'
 import { installModel, MIME } from './model-files.ts'
 import { readPackage } from './package.ts'
 import { buildSims4 } from './sims4.ts'
-import { describeClashes, describeEffects, describeEvaluation, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type RawPhoto, type Refined, type Resolved, type Skeleton } from './report.ts'
+import { describeClashes, describeEffects, describeEvaluation, describeFaceRefined, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type FaceRefined, type RawPhoto, type Refined, type Resolved, type Skeleton } from './report.ts'
 import type { Page } from 'playwright'
 
 /** Names of the places in contact.js. */
@@ -20,7 +20,7 @@ const app = new PoseformApp(process.argv.includes('--headless') || process.env.P
 const server = new McpServer({ name: 'poseform', version: '0.1.0' }, {
   instructions: `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
-После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги. Позу с рига Sims 4 в .blend загружает load_blend, из .package — load_package. Готовую позу в игру Sims 4 переносит export_sims4.
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Позу с рига Sims 4 в .blend загружает load_blend, из .package — load_package. Готовую позу в игру Sims 4 переносит export_sims4.
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`,
@@ -337,22 +337,28 @@ const yawList = z.array(z.number().min(-360).max(360))
 
 server.registerTool('load_reference', {
   title: 'Поза с фото',
-  description: 'Распознаёт позу, кисти и мимику человека на фото и переносит на модель. Несколько фото одной и той же позы с разных сторон объединяются: так точнее глубина и видны закрытые части тела. Модель повёрнута так, как на первом фото, и стоит вертикально. Ракурс и наклон камеры подходят для yaw и pitch в render. Сверьте ракурсы в ответе с настоящими: малое расхождение не доказывает, что позы одинаковы. Фото остаются на компьютере, но модели MediaPipe скачиваются из интернета. Ручные правки сохраняются поверх новой позы.',
+  description: 'Распознаёт позу, кисти и мимику человека на фото и переносит на модель. Несколько фото одной и той же позы с разных сторон объединяются: так точнее глубина и видны закрытые части тела. Модель повёрнута так, как на первом фото, и стоит вертикально. Ракурс и наклон камеры подходят для yaw и pitch в render. Сверьте ракурсы в ответе с настоящими: малое расхождение не доказывает, что позы одинаковы. После переноса мимика по умолчанию подгоняется по точкам лица: так улыбка и брови не теряются, когда оценки MediaPipe слабее картинки. Фото остаются на компьютере, но модели MediaPipe скачиваются из интернета. Ручные правки сохраняются поверх новой позы.',
   inputSchema: {
     path: photoPaths.describe('JPG, PNG, WebP или AVIF: один путь или список до 8 ракурсов, первым — главный'),
     yaws: yawList.optional().describe('Известные углы камер в градусах, по одному на фото, как yaw в render: 0 спереди, 90 с её левого бока. Тогда ракурсы не подбираются, ищется только наклон камеры'),
     transfer: z.boolean().default(true).describe('false — только распознать'),
+    fit_face: z.boolean().default(true).describe('После переноса подогнать мимику по точкам лица на фото. false — оставить только оценки MediaPipe'),
     save_points: z.string().optional().describe('Сохранить в .json найденные точки: 2D, 3D и уверенность по каждому фото'),
     overwrite: z.boolean().default(false),
   },
   annotations: { destructiveHint: false, openWorldHint: true },
-}, ({ path, yaws, transfer, save_points, overwrite }) => app.run(async page => {
+}, ({ path, yaws, transfer, fit_face, save_points, overwrite }) => app.run(async page => {
   const files = await readPhotos(path, yaws), target = save_points && await checkTarget(save_points, '.json', overwrite)
   const { photos, transferred, joints }: { photos: Photo[]; transferred: boolean; joints?: number[][] } = await page.evaluate(([f, t, y]) => window.__poseform.reference(f, t, y ?? undefined), [files, transfer, yaws ?? null] as const)
   const report = photos.length === 1 && !yaws ? photos[0].message + (photos[0].recognised ? weakJoints(photos[0]) : '') : photos.map(describePhoto).join('\n')
   if (!photos.some(p => p.recognised)) throw new Error(`Поза не перенесена. ${report}`)
   if (target) await write(target, JSON.stringify(photoPoints(photos, joints), null, 1))
-  return text(`${report}${target ? `\nТочки сохранены: ${target}` : ''}\n${transferred ? 'Поза перенесена на модель.' : 'Поза не переносилась.'}`)
+  let face = ''
+  if (transferred && fit_face && photos.some(p => p.expression)) {
+    try { face = '\n' + describeFaceRefined(await page.evaluate(() => window.__poseform.refineFace()) as FaceRefined) }
+    catch (e) { face = `\nМимика не подогнана: ${(e as Error).message}` }
+  }
+  return text(`${report}${target ? `\nТочки сохранены: ${target}` : ''}\n${transferred ? 'Поза перенесена на модель.' : 'Поза не переносилась.'}${face}`)
 }))
 
 server.registerTool('evaluate_reference', {
@@ -423,6 +429,19 @@ server.registerTool('resolve_intersections', {
 }, ({ side }) => app.run(async page => {
   const r: Resolved = await page.evaluate(s => window.__poseform.resolveIntersections(s), side === 'both' ? ['L', 'R'] : [side])
   return text(describeResolved(r))
+}))
+
+server.registerTool('refine_face_to_reference', {
+  title: 'Подогнать мимику по фото',
+  description: 'Подбирает регуляторы лица так, чтобы детектор видел на модели ту же улыбку, брови, веки и взгляд, что на фото. Каждый шаг проверяется рендером; если лучше не стало, лицо не меняется. Один шаг истории. Без path берёт лицо последнего load_reference. Нужен, когда оценки MediaPipe слабее видимой мимики, в том числе на рисованных и игровых лицах.',
+  inputSchema: {
+    path: z.string().optional().describe('Другое фото лица; поза тела с него не переносится'),
+  },
+  annotations: { destructiveHint: false, openWorldHint: true },
+}, ({ path }) => app.run(async page => {
+  const file = path ? (await readPhotos(path))[0] : null
+  const result: FaceRefined = await page.evaluate(f => window.__poseform.refineFace(f ?? undefined), file)
+  return text(describeFaceRefined(result))
 }))
 
 server.registerTool('refine_to_reference', {

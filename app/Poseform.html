@@ -281,7 +281,8 @@ function solve(){
   let get=n=>val(n+side,pre[0]),sm=get('mouthSmile')-get('mouthFrown'),eye=get('eyeBlink'),brow=get('browOuterUp')-get('browDown')
   moves[pre+'Mouth']=[s*(.005*sm-.009*val('mouthPucker')),.010*sm,.002*val('mouthPucker')]
   moves[pre+'Cheek']=[0,.004*sm*state['cheek_'+pre+'weight']/100,0];moves[pre+'Squint']=[0,.005*get('eyeSquint'),0]
-  for(let r of ['In','Mid','Out'])moves[pre+r+'Brow']=[0,.009*(r==='In'?val('browInnerUp',pre[0])-get('browDown'):brow),0]
+  let inner=val('browInnerUp',pre[0])-get('browDown'),outer=brow
+  moves[pre+'InBrow']=[0,.009*inner,0];moves[pre+'MidBrow']=[0,.009*(inner+outer)/2,0];moves[pre+'OutBrow']=[0,.009*outer,0]
   let head=rot.Head||rot.Spine2
   rot[pre+'UpLid']=turn(head,axis(X,.38*eye-.11*get('eyeWide')))
   rot[pre+'LoLid']=turn(head,axis(X,-.13*eye-.07*get('eyeSquint')))
@@ -623,6 +624,7 @@ async function analyze(){
    if(type==='Face'&&r.faceLandmarks?.length){
     let pts=r.faceLandmarks[0],a=pts[33],b=pts[263],n=pts[1],dist=Math.max(.005,Math.abs(b.x-a.x))
     result.expr=Object.fromEntries(r.faceBlendshapes[0].categories.map(c=>[c.categoryName,c.score]))
+    result.face=pts.map(xyz)
     result.head=[clamp(((n.y-a.y)/(pts[152].y-a.y)-.4)*1.7,-.65,.65),clamp((n.x-(a.x+b.x)/2)/dist*2.1,-1.22,1.22),Math.atan2(a.y-b.y,(b.x-a.x)*result.aspect)]
     result.points[0]=xyz(n);found.push('мимика')
    }

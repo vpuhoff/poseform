@@ -1,5 +1,5 @@
 // Runs inside the Poseform page as a classic script, so it sees the app's own
-// top-level bindings (state, camera, regions, edit, paint, ...). Poseform.html stays unmodified.
+// top-level bindings (state, camera, regions, edit, paint, ...).
 // Every function that touches the camera is synchronous: the user never sees an intermediate frame.
 window.__poseform = (() => {
   const GENERAL = {
@@ -367,7 +367,8 @@ window.__poseform = (() => {
       result = merged.pose
       merged.views.forEach((v, i) => { report[photos.indexOf(good[i])].view = v })
     }
-    remembered = photos.map((p, i) => ({ ...files[i], size: p.size, landmarks: p.recognised ? p.landmarks : undefined, visibility: p.visibility, view: report[i].view })).filter(p => p.landmarks)
+    remembered = photos.map((p, i) => ({ ...files[i], size: p.size, landmarks: p.recognised ? p.landmarks : undefined, visibility: p.visibility, view: report[i].view,
+      face: p.recognised ? p.data?.face : undefined, expression: p.recognised ? p.data?.expr : undefined, head: p.recognised ? p.data?.head : undefined })).filter(p => p.landmarks || p.face)
     result = { ...clone(result), source: { photos: report.filter(p => p.recognised).map(({ name, view }) => ({ name, ...(view && { yaw: view.yaw, pitch: view.pitch }) })) } }
     if (transfer) apply({}, result)
     return { photos: report, transferred: transfer, joints: result.world }

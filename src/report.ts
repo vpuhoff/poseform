@@ -69,6 +69,21 @@ export function describeResolved({ before, after, arms }: Resolved) {
     : `${side}: небольшой правкой освободить не удалось, рука оставлена как была.`), `Осталось. ${describeClashes(after)}`].join('\n')
 }
 
+export interface FaceRefined {
+  better: boolean; photo: string; yaw: number; pitch: number; error: number[]
+  before: { smile: number; brow: number; mouth: number } | null
+  after: { smile: number; brow: number; mouth: number } | null
+  target: { smile: number; brow: number; mouth: number } | null
+  changed: Record<string, number>
+}
+export function describeFaceRefined({ better, photo, yaw, pitch, error, before, after, target, changed }: FaceRefined) {
+  const n = (v: number | undefined) => v == null ? '—' : v.toFixed(3)
+  const line = (label: string, key: 'smile' | 'brow' | 'mouth') => `${label}: фото ${n(target?.[key])}, модель ${n(before?.[key])} → ${n(after?.[key])}`
+  const head = `Лицо сверено с ${photo}, камера yaw ${yaw}, pitch ${pitch}. Ошибка формы ${error[0].toFixed(3)} → ${error[1].toFixed(3)}.`
+  if (!better) return `${head} Заметно лучше не стало, лицо не изменено.\n${line('улыбка', 'smile')}\n${line('бровь', 'brow')}`
+  return [head, line('улыбка', 'smile'), line('бровь', 'brow'), line('рот', 'mouth'), `Регуляторы: ${JSON.stringify(changed)}`, 'Картинка важнее этих чисел: проверьте лицо рендером.'].join('\n')
+}
+
 export interface Refined { better: boolean; before: Record<string, number | null>; after: Record<string, number | null>; error: number[]; changed: Record<string, number>; clash: Clash[] }
 export function describeRefined({ better, before, after, changed, clash }: Refined) {
   const n = (v: number | null | undefined) => v == null ? '—' : `${v.toFixed(1)}°`

@@ -189,7 +189,7 @@ window.__views = (() => {
     // From behind the detector still reports a head, as if it faced the camera: check where the chest faces.
     const chest = unit(cross(sub(found.get(11), found.get(12)), found.has(23) && found.has(24) ? sub(mix(found.get(11), found.get(12), .5), mix(found.get(23), found.get(24), .5)) : Y))
     const head = best(used, v => v.data.head ? straight(v) * (v.data.expr ? 1.2 : 1) * Math.max(.01, dot(chest, rotate(v.q, Z)) + .3) : 0)
-    if (face) pose.expr = face.data.expr
+    if (face) { pose.expr = face.data.expr; if (face.data.face) pose.face = face.data.face }
     if (head) pose.head = turnHead(head.data.head, head.q)
     return { pose, views: all.map(v => {
       if (!used.includes(v)) return null
