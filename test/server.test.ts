@@ -369,3 +369,71 @@ test('load_blend restores the bone pose of a Sims 4 rig', { skip: !hasBlender ||
   }
   await fails('load_blend', { path: file, action: 'нет-такого' }, /нет Action/)
 })
+
+const boneDot = (a: number[], b: number[]) => Math.abs(a.reduce((s, q, k) => s + q * b[k], 0))
+const headYaw = (text: string) => Number(text.match(/Head \(голова\):[^\n]*азимут (-?\d+)/)![1])
+
+test('keep and apply_parts take body from one pose and head with face from another', async () => {
+  const face = join(dir, 'keep-face.json'), body = join(dir, 'keep-body.json'), mixed = join(dir, 'keep-mixed.json')
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male', body: 0, hands: 0, face: 0 } })
+  await ok('set_controls', { values: { head__y: 28, mouth__smile: 70, brow_L_lift: 35, knee_R_bend: 8 } })
+  await ok('get_state', { path: face })
+  await ok('set_controls', { values: { body: 0, hands: 0, face: 0 } })
+  await ok('reset_controls')
+  await ok('set_controls', { values: { knee_R_bend: 75, arm_L_lift: -35, head__y: -20, mouth__smile: 0 } })
+  await ok('get_state', { path: body })
+  await ok('load_state', { path: face })
+  const kept = (await ok('load_state', { path: body, keep: ['head', 'face'] })).text
+  assert.match(kept, /Оставлены части текущей позы: head, face/)
+  await ok('get_state', { path: mixed, overwrite: true })
+  const wantFace = JSON.parse(await readFile(face, 'utf8')).bones, wantBody = JSON.parse(await readFile(body, 'utf8')).bones
+  const got = JSON.parse(await readFile(mixed, 'utf8')).bones
+  for (const name of ['Head', 'L_Mouth', 'R_Mouth', 'L_MidBrow']) {
+    const w = wantFace.find((b: any) => b.name === name), g = got.find((b: any) => b.name === name)
+    assert.ok(boneDot(w.rotation, g.rotation) > .999, name)
+  }
+  for (const name of ['L_Mouth', 'R_Mouth', 'L_MidBrow']) {
+    const local = (bones: any[], bone: any) => bone.position.map((v: number, i: number) => v - bones[bone.parent].position[i])
+    const a = local(wantFace, wantFace.find((b: any) => b.name === name)), b = local(got, got.find((b: any) => b.name === name))
+    const err = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+    assert.ok(err < .002, `${name} ${err}`)
+  }
+  for (const name of ['Pelvis', 'L_Calf', 'R_UpperArm']) {
+    const w = wantBody.find((b: any) => b.name === name), g = got.find((b: any) => b.name === name)
+    assert.ok(boneDot(w.rotation, g.rotation) > .999, name)
+  }
+  await ok('history', { action: 'undo' })
+  await ok('get_state', { path: mixed, overwrite: true })
+  const undone = JSON.parse(await readFile(mixed, 'utf8')).bones
+  const head = wantFace.find((b: any) => b.name === 'Head'), calf = wantFace.find((b: any) => b.name === 'R_Calf')
+  assert.ok(boneDot(head.rotation, undone.find((b: any) => b.name === 'Head').rotation) > .999)
+  assert.ok(boneDot(calf.rotation, undone.find((b: any) => b.name === 'R_Calf').rotation) > .999)
+  await ok('load_state', { path: body })
+  await ok('apply_parts', { path: face, parts: ['head', 'face'] })
+  await ok('get_state', { path: mixed, overwrite: true })
+  const applied = JSON.parse(await readFile(mixed, 'utf8')).bones
+  assert.ok(boneDot(wantFace.find((b: any) => b.name === 'Head').rotation, applied.find((b: any) => b.name === 'Head').rotation) > .999)
+  assert.ok(boneDot(wantBody.find((b: any) => b.name === 'R_Calf').rotation, applied.find((b: any) => b.name === 'R_Calf').rotation) > .999)
+  await fails('apply_parts', { path: face, parts: [] }, /parts/)
+  await ok('reset_controls', { include_general: true })
+})
+
+test('set_head aims the head and other_side mirrors the turn', async () => {
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male', body: 0, hands: 0, face: 0 } })
+  await fails('set_head', {}, /yaw, pitch, roll или turn/)
+  await fails('set_head', { turn: 'other_side', yaw: 10 }, /не сочетаются/)
+  const aimed = (await ok('set_head', { yaw: 22, pitch: 8 })).text
+  assert.match(aimed, /Голова: поворот 2[0-4]°/)
+  const pose = (await ok('get_pose')).text
+  assert.ok(Math.abs(headYaw(pose) - 22) <= 2, pose)
+  assert.match(pose, /Head \(голова\):[^\n]*наклон [6-9]°|наклон 1[0-1]°/)
+  const before = headYaw(pose)
+  await ok('set_head', { turn: 'other_side' })
+  const flipped = headYaw((await ok('get_pose')).text)
+  assert.ok(Math.abs(flipped + before) <= 3, `${before} → ${flipped}`)
+  await ok('set_head', { yaw: -12, relative: true })
+  assert.ok(Math.abs(headYaw((await ok('get_pose')).text) - (flipped - 12)) <= 3)
+  await ok('reset_controls', { include_general: true })
+})

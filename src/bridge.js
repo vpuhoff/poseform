@@ -403,6 +403,14 @@ window.__poseform = (() => {
 
   const limits = ids => ids.map(id => { const f = regions.flatMap(r => Object.values(r.configs).flat()).find(f => f.id === id); return [f.min, f.max] })
 
-  return { photos: () => remembered, limits, toeTip, status, skeleton: skeletonNow, effects, controls, snapshot, apply, load, history, capture, exportGlb, exportJson, reference,
+  /** After a partial load the incoming pose is only a middle step: undo should skip it. */
+  function forgetPrevious() {
+    if (cursor < 1) return
+    stack.splice(cursor - 1, 1)
+    cursor--
+    historyButtons()
+  }
+
+  return { photos: () => remembered, limits, toeTip, status, skeleton: skeletonNow, effects, controls, snapshot, apply, load, history, forgetPrevious, capture, exportGlb, exportJson, reference,
     defaults: () => clone(defaults), regions: () => regions.map(r => ({ id: r.id, title: r.title, group: r.group, paired: r.paired })) }
 })()

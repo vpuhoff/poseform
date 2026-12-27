@@ -10,6 +10,7 @@ import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, t
 import { readBlend } from './blender.ts'
 import { installModel, MIME } from './model-files.ts'
 import { readPackage } from './package.ts'
+import { keepExcept, mergeParts, PARTS, type Part, type PoseFile } from './parts.ts'
 import { buildSims4 } from './sims4.ts'
 import { describeClashes, describeEffects, describeEvaluation, describeFaceRefined, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type FaceRefined, type RawPhoto, type Refined, type Resolved, type Skeleton } from './report.ts'
 import type { Page } from 'playwright'
@@ -20,7 +21,7 @@ const app = new PoseformApp(process.argv.includes('--headless') || process.env.P
 const server = new McpServer({ name: 'poseform', version: '0.1.0' }, {
   instructions: `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
-После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Позу с рига Sims 4 в .blend загружает load_blend, из .package — load_package. Готовую позу в игру Sims 4 переносит export_sims4.
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Позу с рига Sims 4 в .blend загружает load_blend, из .package — load_package. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Голову в градусах ставит set_head. Готовую позу в игру Sims 4 переносит export_sims4.
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`,
@@ -214,7 +215,15 @@ const fileSchema = z.object({ state: z.record(z.string(), z.union([z.number(), z
     rest: z.array(z.number()).length(3).optional(),
   })).default([]) })
 
-async function applyPoseFile(page: Page, path: string, data: z.infer<typeof fileSchema>, keepSex = false) {
+const keepSchema = z.array(z.enum(PARTS)).min(1).optional()
+  .describe('Части текущей позы, которые не брать из файла: body, hands, head, face')
+
+async function baked(page: Page): Promise<PoseFile> {
+  return JSON.parse(await page.evaluate(() => window.__poseform.exportJson()) as string)
+}
+
+async function applyPoseFile(page: Page, path: string, data: z.infer<typeof fileSchema>, keepSex = false, keep?: Part[]) {
+  const current = keep?.length ? await baked(page) : undefined
   const controls = await getControls(page)
   const values: Record<string, Value> = { ...data.state }
   if (keepSex) values.sex = show(controls.find(c => c.id === 'sex')!)
@@ -230,31 +239,64 @@ async function applyPoseFile(page: Page, path: string, data: z.infer<typeof file
   const next = { ...defaults, ...resolve(controls, values) }, saved = Number(data.state.sex)
   const differs: number = await page.evaluate(([s, p, b, sex]) => window.__poseform.load(s, p, b, sex),
     [next, data.pose, data.bones, !keepSex && (saved === 0 || saved === 1) ? saved : next.sex] as const)
-  return `Загружено. Изменено относительно умолчаний: ${json(changed(await getControls(page)))}${absent ? '\nПоза сохранена со своей моделью, она сейчас не загружена: показана встроенная. Загрузите модель через load_model, поза останется.' : ''}${differs ? `\nПоза взята из готовых поворотов костей: по точкам фото здесь получилось бы иначе (до ${differs}°). Правки из файла уже в неё входят, регуляторы начинаются с нуля.` : ''}`
+  let kept = ''
+  if (current && keep?.length) {
+    const merged = mergeParts(await baked(page), current, keep)
+    await applyPoseFile(page, path, fileSchema.parse(merged), true)
+    await page.evaluate(() => window.__poseform.forgetPrevious())
+    kept = `\nОставлены части текущей позы: ${keep.join(', ')}. Остальное взято из файла. Регуляторы начинаются с нуля: правки уже в костях.`
+  }
+  return `Загружено. Изменено относительно умолчаний: ${json(changed(await getControls(page)))}${absent ? '\nПоза сохранена со своей моделью, она сейчас не загружена: показана встроенная. Загрузите модель через load_model, поза останется.' : ''}${differs && !keep?.length ? `\nПоза взята из готовых поворотов костей: по точкам фото здесь получилось бы иначе (до ${differs}°). Правки из файла уже в неё входят, регуляторы начинаются с нуля.` : ''}${kept}`
+}
+
+async function readPosePath(path: string) {
+  const file = absolute(path), ext = extname(file).toLowerCase()
+  if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
+  if (ext === '.json') {
+    const parsed = fileSchema.safeParse(JSON.parse(await readFile(file, 'utf8')))
+    if (!parsed.success) throw new Error('Это не файл позы Poseform: ' + z.prettifyError(parsed.error))
+    return { file, data: parsed.data, keepSex: false, note: '' }
+  }
+  if (ext === '.blend') {
+    const { pose, report } = await readBlend(file)
+    const parsed = fileSchema.safeParse(pose)
+    if (!parsed.success) throw new Error('Blender вернул позу, которую студия не приняла: ' + z.prettifyError(parsed.error))
+    const note = report ? `\nИз Blender: арматура ${report.armature}, ${report.action ? `Action ${report.action}` : 'текущая поза'}, кадр ${report.frame}, костей ${report.bones}.` : ''
+    return { file, data: parsed.data, keepSex: true, note }
+  }
+  if (ext === '.package') {
+    const { pose, report } = await readPackage(file)
+    const parsed = fileSchema.safeParse(pose)
+    if (!parsed.success) throw new Error('Пакет вернул позу, которую студия не приняла: ' + z.prettifyError(parsed.error))
+    const note = report ? `\nИз пакета: клип ${report.clip}, каналов ${report.channels}, костей ${report.bones}.` : ''
+    return { file, data: parsed.data, keepSex: true, note }
+  }
+  throw new Error('Нужен файл .json, .blend или .package')
 }
 
 server.registerTool('load_state', {
   title: 'Загрузить позу',
-  description: 'Загружает .json, сохранённый через get_state, export или кнопку экспорта в приложении. Заменяет текущую позу; отменяется через history. Своя модель из load_model остаётся на экране.',
-  inputSchema: { path: z.string() },
+  description: 'Загружает .json, сохранённый через get_state, export или кнопку экспорта в приложении. Заменяет текущую позу; отменяется через history. Своя модель из load_model остаётся на экране. keep оставляет части текущей позы: body, hands, head, face.',
+  inputSchema: { path: z.string(), keep: keepSchema },
   annotations: { destructiveHint: false, openWorldHint: false },
-}, ({ path }) => app.run(async page => {
+}, ({ path, keep }) => app.run(async page => {
   const parsed = fileSchema.safeParse(JSON.parse(await readFile(absolute(path), 'utf8')))
   if (!parsed.success) throw new Error('Это не файл позы Poseform: ' + z.prettifyError(parsed.error))
-  return text(await applyPoseFile(page, path, parsed.data))
+  return text(await applyPoseFile(page, path, parsed.data, false, keep))
 }))
 
 server.registerTool('load_blend', {
   title: 'Поза из Blender',
-  description: 'Читает позу рига Sims 4 из .blend и ставит её на модель. Берутся повороты костей b__Имя__ и сдвиги бровей и рта: текущий кадр, либо action и frame. Модель на экране не меняется. Регуляторы после загрузки с нуля: правки уже в костях. Нужен Blender 2.93+ (путь в BLENDER, если его нет в PATH).',
+  description: 'Читает позу рига Sims 4 из .blend и ставит её на модель. Берутся повороты костей b__Имя__ и сдвиги бровей и рта: текущий кадр, либо action и frame. Модель на экране не меняется. Регуляторы после загрузки с нуля: правки уже в костях. Нужен Blender 2.93+ (путь в BLENDER, если его нет в PATH). keep оставляет части текущей позы: например head и face, чтобы взять из файла только тело.',
   inputSchema: {
     path: z.string().describe('Файл .blend с арматурой рига Sims 4'),
     action: z.string().optional().describe('Имя Action; иначе текущий Action арматуры или единственный в файле'),
     frame: z.number().int().optional().describe('Кадр; иначе кадр, сохранённый в файле'),
     armature: z.string().optional().describe('Имя объекта арматуры, если их несколько'),
+    keep: keepSchema,
   },
   annotations: { destructiveHint: false, openWorldHint: false },
-}, async ({ path, action, frame, armature }) => {
+}, async ({ path, action, frame, armature, keep }) => {
   const file = absolute(path)
   if (extname(file).toLowerCase() !== '.blend') throw new Error('Нужен файл .blend')
   if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
@@ -262,7 +304,7 @@ server.registerTool('load_blend', {
   const parsed = fileSchema.safeParse(pose)
   if (!parsed.success) throw new Error('Blender вернул позу, которую студия не приняла: ' + z.prettifyError(parsed.error))
   return app.run(async page => {
-    const loaded = await applyPoseFile(page, file, parsed.data, true)
+    const loaded = await applyPoseFile(page, file, parsed.data, true, keep)
     const from = report ? [`арматура ${report.armature}`, report.action ? `Action ${report.action}` : 'текущая поза', `кадр ${report.frame}`, `костей ${report.bones}`].join(', ') : ''
     const warn = report && report.axes_fit_error_cm > 2 ? `\nРиг заметно отличается от взрослого Sims 4 (${report.axes_fit_error_cm} см).` : ''
     const more = report && report.actions.length > 1 ? `\nВ файле Action: ${report.actions.join(', ')}.` : ''
@@ -272,14 +314,15 @@ server.registerTool('load_blend', {
 
 server.registerTool('load_package', {
   title: 'Поза из Sims 4',
-  description: 'Читает позу рига Sims 4 из .package и ставит её на модель. Берётся клип CLIP с одним кадром на канал. CAS показывает клип зеркально, поэтому по умолчанию поза отражается обратно, как у пакетов из export_sims4. Модель на экране не меняется. Регуляторы после загрузки с нуля. Форма лица CAS_* в клипе остаётся в покое. Нужен Python 3.8+.',
+  description: 'Читает позу рига Sims 4 из .package и ставит её на модель. Берётся клип CLIP с одним кадром на канал. CAS показывает клип зеркально, поэтому по умолчанию поза отражается обратно, как у пакетов из export_sims4. Модель на экране не меняется. Регуляторы после загрузки с нуля. Форма лица CAS_* в клипе остаётся в покое. Нужен Python 3.8+. keep оставляет части текущей позы: body, hands, head, face.',
   inputSchema: {
     path: z.string().describe('Файл .package с клипом позы'),
     clip: z.string().optional().describe('Имя клипа, если в пакете их несколько'),
     mirror: z.boolean().default(true).describe('Отразить позу обратно. Для пакетов CAS по умолчанию true; для клипа без отражения — false'),
+    keep: keepSchema,
   },
   annotations: { destructiveHint: false, openWorldHint: false },
-}, async ({ path, clip, mirror }) => {
+}, async ({ path, clip, mirror, keep }) => {
   const file = absolute(path)
   if (extname(file).toLowerCase() !== '.package') throw new Error('Нужен файл .package')
   if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
@@ -287,11 +330,84 @@ server.registerTool('load_package', {
   const parsed = fileSchema.safeParse(pose)
   if (!parsed.success) throw new Error('Пакет вернул позу, которую студия не приняла: ' + z.prettifyError(parsed.error))
   return app.run(async page => {
-    const loaded = await applyPoseFile(page, file, parsed.data, true)
+    const loaded = await applyPoseFile(page, file, parsed.data, true, keep)
     const from = report ? [`клип ${report.clip}`, `каналов ${report.channels}`, `костей ${report.bones}`, `отражение: ${report.mirror ? 'да' : 'нет'}`].join(', ') : ''
     return text(`${loaded}${from ? `\nИз пакета: ${from}.` : ''}`)
   })
 })
+
+server.registerTool('apply_parts', {
+  title: 'Взять части позы из файла',
+  description: 'Берёт из файла только указанные части, остальное оставляет как сейчас. parts: body — корпус, руки и ноги без кистей; hands — кисти и пальцы; head — поворот головы; face — мимика. Файл .json, .blend или .package. Для .blend при нескольких Action сначала загрузите его через load_blend.',
+  inputSchema: {
+    path: z.string().describe('.json, .blend или .package'),
+    parts: z.array(z.enum(PARTS)).min(1).describe('Какие части взять из файла'),
+  },
+  annotations: { destructiveHint: false, openWorldHint: false },
+}, ({ path, parts }) => app.run(async page => {
+  const { file, data, keepSex, note } = await readPosePath(path)
+  return text(await applyPoseFile(page, file, data, keepSex, keepExcept(parts)) + note)
+}))
+
+const DEG = 180 / Math.PI
+const wrap = (d: number) => ((d + 180) % 360 + 360) % 360 - 180
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
+function headAngles(s: Skeleton) {
+  const h = s.Head, c = s.Spine2
+  return {
+    yaw: Math.atan2(h.front[0], h.front[2]) * DEG,
+    pitch: Math.asin(Math.max(-1, Math.min(1, h.front[1]))) * DEG,
+    roll: Math.atan2(h.side[1], h.up[1]) * DEG,
+    chestYaw: Math.atan2(c.front[0], c.front[2]) * DEG,
+  }
+}
+const showHead = (a: ReturnType<typeof headAngles>) =>
+  `Голова: поворот ${Math.round(a.yaw)}°, наклон ${Math.round(a.pitch)}°, завал ${Math.round(a.roll)}°. Грудь смотрит на ${Math.round(a.chestYaw)}°. Поворот 0 — к камере front, плюс — к левому боку модели.`
+
+server.registerTool('set_head', {
+  title: 'Поставить голову',
+  description: 'Ставит голову в градусах итоговой позы, как в get_pose. yaw: 0 к камере front, плюс к левому боку модели. pitch: плюс вверх. roll: плюс завал. relative прибавляет к текущим углам. turn: other_side отражает поворот относительно груди. Недостающие оси не трогает.',
+  inputSchema: {
+    yaw: z.number().min(-180).max(180).optional().describe('Поворот, градусы'),
+    pitch: z.number().min(-70).max(70).optional().describe('Наклон вверх/вниз, градусы'),
+    roll: z.number().min(-70).max(70).optional().describe('Завал вбок, градусы'),
+    relative: z.boolean().default(false).describe('Прибавить углы к текущим'),
+    turn: z.enum(['other_side']).optional().describe('Повернуть голову в другую сторону относительно груди'),
+  },
+  annotations: { destructiveHint: false, openWorldHint: false },
+}, ({ yaw, pitch, roll, relative, turn }) => app.run(async page => {
+  if (yaw === undefined && pitch === undefined && roll === undefined && !turn) throw new Error('Укажите yaw, pitch, roll или turn: other_side')
+  if (turn && (yaw !== undefined || relative)) throw new Error('turn: other_side задаёт поворот сам, yaw и relative с ним не сочетаются')
+  const read = async () => headAngles(await page.evaluate(() => window.__poseform.skeleton()) as Skeleton)
+  const start = await read()
+  const target = {
+    yaw: turn ? start.chestYaw - wrap(start.yaw - start.chestYaw) : yaw === undefined ? undefined : relative ? start.yaw + yaw : yaw,
+    pitch: pitch === undefined ? undefined : relative ? start.pitch + pitch : pitch,
+    roll: roll === undefined ? undefined : relative ? start.roll + roll : roll,
+  }
+  if (target.yaw !== undefined) target.yaw = wrap(target.yaw)
+  for (let i = 0; i < 8; i++) {
+    const now = await read()
+    const dy = target.yaw === undefined ? 0 : wrap(target.yaw - now.yaw)
+    const dp = target.pitch === undefined ? 0 : target.pitch - now.pitch
+    const dr = target.roll === undefined ? 0 : wrap(target.roll - now.roll)
+    if (Math.abs(dy) < 1 && Math.abs(dp) < 1 && Math.abs(dr) < 1) break
+    const controls = await getControls(page)
+    const value = (id: string) => Number(controls.find(c => c.id === id)!.value)
+    const next: Record<string, number> = {}
+    if (target.yaw !== undefined) next.head__y = clamp(Math.round(value('head__y') + dy), -110, 110)
+    if (target.pitch !== undefined) next.head__x = clamp(Math.round(value('head__x') - dp), -70, 70)
+    if (target.roll !== undefined) next.head__z = clamp(Math.round(value('head__z') + dr), -70, 70)
+    await apply(page, resolve(controls, next))
+  }
+  const done = await read()
+  const miss = [
+    target.yaw !== undefined && Math.abs(wrap(target.yaw - done.yaw)) >= 2 ? `поворот ${Math.round(done.yaw)}° вместо ${Math.round(target.yaw)}°` : '',
+    target.pitch !== undefined && Math.abs(target.pitch - done.pitch) >= 2 ? `наклон ${Math.round(done.pitch)}° вместо ${Math.round(target.pitch)}°` : '',
+    target.roll !== undefined && Math.abs(wrap(target.roll - done.roll)) >= 2 ? `завал ${Math.round(done.roll)}° вместо ${Math.round(target.roll)}°` : '',
+  ].filter(Boolean)
+  return text(`${showHead(done)}${miss.length ? `\nБлиже к цели регуляторы не пустили: ${miss.join(', ')}.` : ''}`)
+}))
 
 server.registerTool('load_model', {
   title: 'Загрузить свою модель',
