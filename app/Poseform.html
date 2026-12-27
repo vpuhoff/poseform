@@ -1,6 +1,12 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#161719"><title>Poseform — Студия поз</title>
-<link rel="stylesheet" href="css/poseform.css"><!--ISC License
+<html lang="ru">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#161719">
+    <title>Poseform — Студия поз</title>
+    <link rel="stylesheet" href="css/poseform.css"><!--ISC License
 
 Copyright (c) 2026 Lucide Icons and Contributors
 
@@ -44,62 +50,105 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 -->
-</head><body>
-<header>
-<div class="brand"><svg width="35" height="37" viewBox="0 0 36 38"><path fill="#ff783f" d="M3 28 14 9Q18 2 26 4L15 23Q11 30 3 28Z"/><path fill="#ff9259" d="M11 34 25 10Q28 5 34 7L23 27Q19 35 11 34Z"/><circle fill="#ff713c" cx="7" cy="9" r="4"/></svg>Poseform</div><i class="rule"></i><span class="subtitle">Студия поз</span>
-<div class="spacer"></div>
-<button id="undo" title="Отменить (Ctrl+Z)" data-ic="Undo2" disabled></button><button id="redo" title="Повторить (Ctrl+Y)" data-ic="Redo2" disabled></button><i class="rule"></i><button id="help" title="Как пользоваться" data-ic="CircleHelp"></button>
-<button id="export" class="light" data-ic="Download">Экспорт</button></header>
-<main>
-<aside id="source">
-<h2><span data-ic="Image"></span>Референс<button id="expand" title="Развернуть фото" data-ic="Maximize"></button></h2>
-<div class="photo" id="drop"><img id="ref" src="static/demo.png" alt="Референс позы" draggable="false"><canvas id="marks"></canvas><span id="badge">Пример</span><div id="busy" hidden><span data-ic="LoaderCircle"></span><b id="stage"></b></div></div>
-<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden id="file">
-<button class="wide secondary" id="upload" data-ic="Upload">Загрузить фото</button>
-<div class="hint">или перетащите изображение сюда</div>
-<div class="row markrow"><span data-ic="ScanLine"></span>Ключевые точки<label class="toggle"><input type="checkbox" id="points" aria-label="Ключевые точки"><i></i></label></div>
-<div id="feedback" role="status" hidden></div><button id="demo" hidden data-ic="RotateCcw">Вернуть пример</button>
-</aside>
-<section id="view">
-<canvas id="floor"></canvas><canvas id="scene" aria-label="Интерактивная 3D-модель"></canvas><canvas id="overlay"></canvas>
-<div class="viewtools"><button id="vbutton" data-ic="Box"><span id="vname">Спереди</span><span data-ic="ChevronDown"></span></button><div class="menu" hidden id="views"></div></div>
-<canvas width="176" height="176" id="axes" title="Оси сцены"></canvas>
-<div class="dock"><button data-ic="Minus" id="minus" title="Отдалить"></button><button id="zoom" title="Масштаб 100%">100%</button><button data-ic="Plus" id="plus" title="Приблизить"></button><i class="rule"></i><button data-ic="Focus" id="frame" title="Вписать в экран"></button><button data-ic="Grid2x2" id="grid" class="active" title="Сетка"></button><button data-ic="Maximize" id="full" title="На весь экран"></button></div>
-<div id="load">Загрузка модели…</div>
-</section>
-<aside id="config">
-<div id="modeBar"><button id="captureMode" aria-pressed="true" data-ic="Scan">Перенос</button><button id="manualMode" aria-pressed="false" data-ic="SlidersHorizontal">Вручную</button></div>
-<div class="controls" id="capturePanel">
-<h2><span data-ic="Box"></span>Модель</h2>
-<div class="models"><button data-sex="0" class="chosen"><canvas></canvas><span>Женская</span><i data-ic="Check"></i></button><button data-sex="1"><canvas></canvas><span>Мужская</span><i data-ic="Check"></i></button></div>
-<div class="divider"></div>
-<h2><span data-ic="SlidersHorizontal"></span>Параметры<button id="reset" title="Сбросить параметры" data-ic="RotateCcw"></button></h2>
-<div id="sliders"></div>
-<button id="openEditor" class="wide secondary" data-ic="Bone">Настроить части тела</button>
-<div class="divider"></div>
-<label class="row"><span data-ic="FlipHorizontal2"></span>Отразить позу<span class="toggle"><input type="checkbox" id="mirror"><i></i></span></label>
-<label class="row"><span data-ic="Bone"></span>Скелет<span class="toggle"><input type="checkbox" id="bones"><i></i></span></label>
-<label class="row"><span data-ic="Layers"></span>Текстуры<span class="toggle"><input type="checkbox" id="texture" checked><i></i></span></label>
-</div>
-<div id="manualPanel" hidden>
-<div class="topEdit"><label for="partChoice">Часть тела</label><button id="focusPart" title="Приблизить выбранную часть" data-ic="Focus"></button><button id="partReset" title="Сбросить выбранную часть" data-ic="RotateCcw"></button></div>
-<div class="partPick"><select id="partChoice"></select><span data-ic="ChevronDown"></span></div>
-<div id="sideChoice"><button data-side="L" aria-pressed="true">Слева</button><button data-side="R" aria-pressed="false">Справа</button><button data-side="both" aria-pressed="false">Обе</button></div>
-<div id="assist"></div>
-<div id="fine"></div>
-<div class="editFoot"><button id="clearManual" data-ic="RotateCcw">Сбросить все правки</button></div>
-</div><div class="action" id="applyArea"><button class="wide primary" id="transfer" data-ic="Scan">Перенести позу</button></div>
-</aside>
-</main>
-<div id="toast" hidden role="status"></div>
-<dialog id="modal"><div class="row"><h2 id="title"></h2><button id="close" data-ic="X" title="Закрыть"></button></div><div id="contents"></div></dialog>
-<script src="js/icons.js"></script>
-<script src="js/math.js"></script>
-<script src="js/model.js"></script>
-<script src="js/solve.js"></script>
-<script src="js/controls.js"></script>
-<script src="js/view.js"></script>
-<script src="js/photo.js"></script>
-<script src="js/editor.js"></script>
-<script src="js/studio.js"></script>
-</body></html>
+</head>
+
+<body>
+    <header>
+        <div class="brand"><svg width="35" height="37" viewBox="0 0 36 38">
+                <path fill="#ff783f" d="M3 28 14 9Q18 2 26 4L15 23Q11 30 3 28Z" />
+                <path fill="#ff9259" d="M11 34 25 10Q28 5 34 7L23 27Q19 35 11 34Z" />
+                <circle fill="#ff713c" cx="7" cy="9" r="4" />
+            </svg>Poseform</div><i class="rule"></i><span class="subtitle">Студия поз</span>
+        <div class="spacer"></div>
+        <button id="undo" title="Отменить (Ctrl+Z)" data-ic="Undo2" disabled></button><button id="redo"
+            title="Повторить (Ctrl+Y)" data-ic="Redo2" disabled></button><i class="rule"></i><button id="help"
+            title="Как пользоваться" data-ic="CircleHelp"></button>
+        <button id="export" class="light" data-ic="Download">Экспорт</button>
+    </header>
+    <main>
+        <aside id="source">
+            <h2><span data-ic="Image"></span>Референс<button id="expand" title="Развернуть фото"
+                    data-ic="Maximize"></button></h2>
+            <div class="photo" id="drop"><img id="ref" src="static/demo.png" alt="Референс позы"
+                    draggable="false"><canvas id="marks"></canvas><span id="badge">Пример</span>
+                <div id="busy" hidden><span data-ic="LoaderCircle"></span><b id="stage"></b></div>
+            </div>
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden id="file">
+            <button class="wide secondary" id="upload" data-ic="Upload">Загрузить фото</button>
+            <div class="hint">или перетащите изображение сюда</div>
+            <div class="row markrow"><span data-ic="ScanLine"></span>Ключевые точки<label class="toggle"><input
+                        type="checkbox" id="points" aria-label="Ключевые точки"><i></i></label></div>
+            <div id="feedback" role="status" hidden></div><button id="demo" hidden data-ic="RotateCcw">Вернуть
+                пример</button>
+        </aside>
+        <section id="view">
+            <canvas id="floor"></canvas><canvas id="scene" aria-label="Интерактивная 3D-модель"></canvas><canvas
+                id="overlay"></canvas>
+            <div class="viewtools"><button id="vbutton" data-ic="Box"><span id="vname">Спереди</span><span
+                        data-ic="ChevronDown"></span></button>
+                <div class="menu" hidden id="views"></div>
+            </div>
+            <canvas width="176" height="176" id="axes" title="Оси сцены"></canvas>
+            <div class="dock"><button data-ic="Minus" id="minus" title="Отдалить"></button><button id="zoom"
+                    title="Масштаб 100%">100%</button><button data-ic="Plus" id="plus" title="Приблизить"></button><i
+                    class="rule"></i><button data-ic="Focus" id="frame" title="Вписать в экран"></button><button
+                    data-ic="Grid2x2" id="grid" class="active" title="Сетка"></button><button data-ic="Maximize"
+                    id="full" title="На весь экран"></button></div>
+            <div id="load">Загрузка модели…</div>
+        </section>
+        <aside id="config">
+            <div id="modeBar"><button id="captureMode" aria-pressed="true" data-ic="Scan">Перенос</button><button
+                    id="manualMode" aria-pressed="false" data-ic="SlidersHorizontal">Вручную</button></div>
+            <div class="controls" id="capturePanel">
+                <h2><span data-ic="Box"></span>Модель</h2>
+                <div class="models"><button data-sex="0" class="chosen"><canvas></canvas><span>Женская</span><i
+                            data-ic="Check"></i></button><button data-sex="1"><canvas></canvas><span>Мужская</span><i
+                            data-ic="Check"></i></button></div>
+                <div class="divider"></div>
+                <h2><span data-ic="SlidersHorizontal"></span>Параметры<button id="reset" title="Сбросить параметры"
+                        data-ic="RotateCcw"></button></h2>
+                <div id="sliders"></div>
+                <button id="openEditor" class="wide secondary" data-ic="Bone">Настроить части тела</button>
+                <div class="divider"></div>
+                <label class="row"><span data-ic="FlipHorizontal2"></span>Отразить позу<span class="toggle"><input
+                            type="checkbox" id="mirror"><i></i></span></label>
+                <label class="row"><span data-ic="Bone"></span>Скелет<span class="toggle"><input type="checkbox"
+                            id="bones"><i></i></span></label>
+                <label class="row"><span data-ic="Layers"></span>Текстуры<span class="toggle"><input type="checkbox"
+                            id="texture" checked><i></i></span></label>
+            </div>
+            <div id="manualPanel" hidden>
+                <div class="topEdit"><label for="partChoice">Часть тела</label><button id="focusPart"
+                        title="Приблизить выбранную часть" data-ic="Focus"></button><button id="partReset"
+                        title="Сбросить выбранную часть" data-ic="RotateCcw"></button></div>
+                <div class="partPick"><select id="partChoice"></select><span data-ic="ChevronDown"></span></div>
+                <div id="sideChoice"><button data-side="L" aria-pressed="true">Слева</button><button data-side="R"
+                        aria-pressed="false">Справа</button><button data-side="both" aria-pressed="false">Обе</button>
+                </div>
+                <div id="assist"></div>
+                <div id="fine"></div>
+                <div class="editFoot"><button id="clearManual" data-ic="RotateCcw">Сбросить все правки</button></div>
+            </div>
+            <div class="action" id="applyArea"><button class="wide primary" id="transfer" data-ic="Scan">Перенести
+                    позу</button></div>
+        </aside>
+    </main>
+    <div id="toast" hidden role="status"></div>
+    <dialog id="modal">
+        <div class="row">
+            <h2 id="title"></h2><button id="close" data-ic="X" title="Закрыть"></button>
+        </div>
+        <div id="contents"></div>
+    </dialog>
+    <script src="js/icons.js"></script>
+    <script src="js/math.js"></script>
+    <script src="js/model.js"></script>
+    <script src="js/solve.js"></script>
+    <script src="js/controls.js"></script>
+    <script src="js/view.js"></script>
+    <script src="js/photo.js"></script>
+    <script src="js/editor.js"></script>
+    <script src="js/studio.js"></script>
+</body>
+
+</html>
