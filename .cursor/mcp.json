@@ -1,9 +1,7 @@
 {
   "mcpServers": {
     "poseform": {
-      "type": "stdio",
-      "command": "node",
-      "args": ["${workspaceFolder}/src/server.ts"]
+      "url": "http://127.0.0.1:3847/mcp"
     }
   }
 }

@@ -12,31 +12,68 @@ npm run setup
 
 Команда ставит зависимости и Chromium для Playwright. Выполните её до первого вызова инструмента. На Linux, если Chromium не стартует из-за системных библиотек, выполните `npx playwright install-deps chromium`.
 
-Сервер общается по stdio. Не запускайте `src/server.ts` вручную вместо клиента: клиент сам поднимает процесс.
-
 Инструкции для агента лежат в `AGENTS.md`. Claude Code читает их через `CLAUDE.md`.
 
 ## Подключение MCP
 
-Сначала `npm run setup`, затем подключите сервер в нужном клиенте и перезапустите его или перечитайте список MCP. Имя сервера везде `poseform`. Команда запуска одна: `node` и путь к `src/server.ts`.
+Сначала `npm run setup`. Имя сервера везде `poseform`.
+
+Два режима:
+
+- **Агент в `-p` (headless CLI, скрипт, CI)** подключается по Streamable HTTP к уже запущенной службе. Клиент процесс Poseform не стартует и при выходе его не гасит: поза переживает окончание `-p`.
+- **stdio** только для тестов и разработки самого сервера. Клиент тогда сам запускает `node src/server.ts` и при выходе закрывает студию.
+
+Службу поднимите отдельно и не закрывайте, пока нужна поза:
+
+```bash
+npm run serve
+```
+
+По умолчанию она слушает `http://127.0.0.1:3847/mcp`. Другой адрес: `npm run serve -- --http 127.0.0.1:3847` или переменные `POSEFORM_HTTP_BIND` и `POSEFORM_HTTP_PORT`. Без дисплея или с `--headless` Chromium работает в фоне. Если задан `POSEFORM_MCP_TOKEN`, клиент должен слать заголовок `Authorization: Bearer …`.
+
+Проверка, что служба жива: `curl -s http://127.0.0.1:3847/health`.
+
+После правки кода сервера перезапустите `npm run serve` и переподключите MCP в клиенте.
 
 ### Claude Code
 
-В этой папке сервер уже описан в `.mcp.json`. Откройте Claude Code здесь и одобрите `poseform`. Проверка: `/mcp`. Если запрос на одобрение закрыли, выполните `claude mcp reset-project-choices` и запустите Claude Code снова.
+Сначала `npm run serve`. В этой папке сервер уже описан в `.mcp.json` как HTTP. Откройте Claude Code здесь и одобрите `poseform`. Проверка: `/mcp`. Если запрос на одобрение закрыли, выполните `claude mcp reset-project-choices` и запустите Claude Code снова.
 
-Чтобы сервер был во всех проектах, из этой папки:
+Для `-p` служба тоже должна уже работать: `claude -p` только подключается к URL и после ответа отключается, Poseform остаётся.
+
+Чтобы сервер был во всех проектах:
+
+```bash
+claude mcp add --scope user --transport http poseform http://127.0.0.1:3847/mcp
+```
+
+После правки кода или конфига переподключите сервер через `/mcp` или перезапустите Claude Code.
+
+stdio для разработки:
 
 ```bash
 claude mcp add --scope user poseform -- node "$PWD/src/server.ts"
 ```
 
-После правки кода или конфига переподключите сервер через `/mcp` или перезапустите Claude Code.
-
 ### Cursor
 
-В этой папке сервер уже описан в `.cursor/mcp.json`. Откройте проект в Cursor и включите `poseform` в Customize → MCP, если он выключен. Логи: Output → MCP Logs.
+Сначала `npm run serve`. В этой папке сервер уже описан в `.cursor/mcp.json` как HTTP. Откройте проект в Cursor и включите `poseform` в Customize → MCP, если он выключен. Логи: Output → MCP Logs.
+
+Headless CLI Cursor (`agent -p` и аналоги) должен использовать тот же URL, не stdio.
 
 Тот же сервер можно прописать для всех проектов в `~/.cursor/mcp.json` (`%USERPROFILE%\.cursor\mcp.json` на Windows):
+
+```json
+{
+  "mcpServers": {
+    "poseform": {
+      "url": "http://127.0.0.1:3847/mcp"
+    }
+  }
+}
+```
+
+stdio только для разработки сервера:
 
 ```json
 {
@@ -52,43 +89,48 @@ claude mcp add --scope user poseform -- node "$PWD/src/server.ts"
 
 ### Codex
 
-Конфиг общий для Codex CLI, расширения IDE и приложения ChatGPT. В доверенном проекте Codex читает `.codex/config.toml` из этой папки: сервер там уже указан, для долгих вызовов задан `tool_timeout_sec = 180`.
+Конфиг общий для Codex CLI, расширения IDE и приложения ChatGPT. В доверенном проекте Codex читает `.codex/config.toml` из этой папки: сервер там указан как HTTP, для долгих вызовов задан `tool_timeout_sec = 180`. Сначала `npm run serve`.
 
-Чтобы добавить сервер в пользовательский конфиг `~/.codex/config.toml`, из этой папки:
+Чтобы добавить сервер в пользовательский конфиг `~/.codex/config.toml`:
 
 ```bash
-codex mcp add poseform -- node "$PWD/src/server.ts"
+codex mcp add poseform --url http://127.0.0.1:3847/mcp
 ```
 
-Либо допишите в `config.toml`, подставив абсолютный путь:
+Либо допишите в `config.toml`:
 
 ```toml
 [mcp_servers.poseform]
-command = "node"
-args = ["/абсолютный/путь/к/pose-maker/src/server.ts"]
+url = "http://127.0.0.1:3847/mcp"
 startup_timeout_sec = 20
 tool_timeout_sec = 180
 ```
+
+`codex exec` и другие `-p`-запуски подключаются к этой службе и при выходе её не останавливают.
+
+stdio для разработки: `codex mcp add poseform -- node "$PWD/src/server.ts"`.
 
 Проверка: `/mcp` в сессии Codex. После изменения конфига перезапустите Codex.
 
 ### Antigravity
 
-В этой папке сервер уже описан в `.agents/mcp_config.json`. Откройте эту папку как workspace и разрешите доверие к проекту: в Restricted Mode конфиг из репозитория не загружается. Пока инструмент не разрешён, Antigravity спрашивает подтверждение перед вызовом.
+Сначала `npm run serve`. В этой папке сервер уже описан в `.agents/mcp_config.json` как HTTP. Откройте эту папку как workspace и разрешите доверие к проекту: в Restricted Mode конфиг из репозитория не загружается. Пока инструмент не разрешён, Antigravity спрашивает подтверждение перед вызовом.
 
-Глобальный конфиг: `~/.gemini/config/mcp_config.json` (`%USERPROFILE%\.gemini\config\mcp_config.json` на Windows). Его открывает Manage MCP Servers → View raw config. Для CLI то же можно сделать командой, из этой папки:
+Глобальный конфиг: `~/.gemini/config/mcp_config.json` (`%USERPROFILE%\.gemini\config\mcp_config.json` на Windows). Его открывает Manage MCP Servers → View raw config. Для CLI то же можно сделать командой:
 
 ```bash
-agy mcp add poseform node "$PWD/src/server.ts"
+agy mcp add --type http poseform http://127.0.0.1:3847/mcp
 ```
 
-Если `cwd` в конфиге относительный и сервер не находит `src/server.ts`, укажите абсолютный путь к папке репозитория. Лимит вызова по умолчанию 180 с; в проектном конфиге задано `timeoutSeconds: 300`.
+Headless CLI Antigravity тоже должен ходить на этот URL. stdio (`agy mcp add poseform node "$PWD/src/server.ts"`) оставляйте для разработки.
+
+Лимит вызова по умолчанию 180 с; в проектном конфиге задано `timeoutSeconds: 300`.
 
 ## Окно или фон
 
 Браузер открывается при первом вызове инструмента. Сервер сам передаёт Chromium `--enable-unsafe-swiftshader` и `--allow-file-access-from-files`. Если есть графический дисплей, появится обычное окно: в нём можно двигать ползунки вместе с агентом, состояние и история общие. Без дисплея или с флагом `--headless` (либо `POSEFORM_HEADLESS=1`) сервер работает в фоне.
 
-Поза живёт, пока открыт браузер. Сохраняйте её через `get_state` с `path`.
+Поза живёт, пока открыт браузер HTTP-службы. Отключение `-p` агента её не сбрасывает. Перезапуск `npm run serve` сбрасывает. Сохраняйте позу через `get_state` с `path`.
 
 ## Инструменты
 

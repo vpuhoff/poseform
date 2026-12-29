@@ -1,7 +1,6 @@
 # Codex читает этот файл только в доверенном проекте.
+# Сначала запустите службу: npm run serve
 [mcp_servers.poseform]
-command = "node"
-args = ["src/server.ts"]
-cwd = "."
+url = "http://127.0.0.1:3847/mcp"
 startup_timeout_sec = 20
 tool_timeout_sec = 180

@@ -9,6 +9,7 @@
   "scripts": {
     "setup": "npm install && playwright install chromium",
     "start": "node src/server.ts",
+    "serve": "node src/server.ts --http",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc"
   },

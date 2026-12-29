@@ -1,9 +1,7 @@
 {
   "mcpServers": {
     "poseform": {
-      "command": "node",
-      "args": ["src/server.ts"],
-      "cwd": ".",
+      "serverUrl": "http://127.0.0.1:3847/mcp",
       "timeoutSeconds": 300
     }
   }

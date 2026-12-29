@@ -1,0 +1,122 @@
+// Streamable HTTP for a long-lived Poseform process. A -p agent connects and
+// disconnects; the studio and the pose stay until this process itself stops.
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { randomUUID } from 'node:crypto'
+import type { AddressInfo } from 'node:net'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
+
+export const HTTP_PATH = '/mcp'
+export const DEFAULT_HTTP_HOST = '127.0.0.1'
+export const DEFAULT_HTTP_PORT = 3847
+
+type Session = { server: McpServer; transport: StreamableHTTPServerTransport }
+
+const json = (res: ServerResponse, status: number, body: unknown) => {
+  res.writeHead(status, { 'content-type': 'application/json' })
+  res.end(JSON.stringify(body))
+}
+
+async function readBody(req: IncomingMessage) {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += buf.length
+    if (size > 8_000_000) throw new Error('Слишком большой запрос MCP')
+    chunks.push(buf)
+  }
+  if (!chunks.length) return undefined
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
+function authorized(req: IncomingMessage, token?: string) {
+  if (!token) return true
+  const header = req.headers.authorization
+  return header === `Bearer ${token}`
+}
+
+export async function listenHttp(o: {
+  host: string
+  port: number
+  token?: string
+  createServer: () => McpServer
+}) {
+  const sessions = new Map<string, Session>()
+
+  const drop = (sessionId: string | undefined) => {
+    if (sessionId) sessions.delete(sessionId)
+  }
+
+  const handleMcp = async (req: IncomingMessage, res: ServerResponse) => {
+    if (!authorized(req, o.token)) {
+      json(res, 401, { jsonrpc: '2.0', error: { code: -32001, message: 'Нужен токен Poseform' }, id: null })
+      return
+    }
+    try {
+      const sessionId = typeof req.headers['mcp-session-id'] === 'string' ? req.headers['mcp-session-id'] : undefined
+      const session = sessionId ? sessions.get(sessionId) : undefined
+      if (session) {
+        const body = req.method === 'POST' ? await readBody(req) : undefined
+        await session.transport.handleRequest(req, res, body)
+        return
+      }
+      if (sessionId) {
+        json(res, 404, { jsonrpc: '2.0', error: { code: -32001, message: 'Сессия MCP не найдена' }, id: null })
+        return
+      }
+      if (req.method !== 'POST') {
+        json(res, 400, { jsonrpc: '2.0', error: { code: -32000, message: 'Нужен идентификатор сессии MCP' }, id: null })
+        return
+      }
+      const body = await readBody(req)
+      if (!isInitializeRequest(body)) {
+        json(res, 400, { jsonrpc: '2.0', error: { code: -32000, message: 'Сначала нужен initialize' }, id: null })
+        return
+      }
+      const server = o.createServer()
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => randomUUID(),
+        onsessioninitialized: id => { sessions.set(id, { server, transport }) },
+      })
+      transport.onclose = () => drop(transport.sessionId)
+      await server.connect(transport)
+      await transport.handleRequest(req, res, body)
+    } catch (e) {
+      console.error('poseform http:', e)
+      if (!res.headersSent) json(res, 500, { jsonrpc: '2.0', error: { code: -32603, message: 'Внутренняя ошибка MCP' }, id: null })
+    }
+  }
+
+  const http = createServer((req, res) => {
+    const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`)
+    if (url.pathname === '/health') {
+      json(res, 200, { ok: true, path: HTTP_PATH })
+      return
+    }
+    if (url.pathname !== HTTP_PATH) {
+      res.writeHead(404).end()
+      return
+    }
+    void handleMcp(req, res)
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    http.once('error', reject)
+    http.listen(o.port, o.host, () => resolve())
+  })
+  const addr = http.address() as AddressInfo
+  const url = `http://${o.host}:${addr.port}${HTTP_PATH}`
+  console.error(`poseform: streamable http ${url}`)
+
+  return {
+    url,
+    port: addr.port,
+    async close() {
+      await Promise.all([...sessions.values()].map(s => s.transport.close().catch(() => {})))
+      sessions.clear()
+      await new Promise<void>((resolve, reject) => http.close(err => err ? reject(err) : resolve()))
+    },
+  }
+}

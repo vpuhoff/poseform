@@ -1,5 +1,8 @@
 {
   "mcpServers": {
-    "poseform": { "command": "node", "args": ["${CLAUDE_PROJECT_DIR:-.}/src/server.ts"] }
+    "poseform": {
+      "type": "http",
+      "url": "http://127.0.0.1:3847/mcp"
+    }
   }
 }

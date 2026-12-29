@@ -6,6 +6,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve as absolute } from 'node:path'
 import { z } from 'zod'
 import { PoseformApp } from './app.ts'
+import { DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, listenHttp } from './http.ts'
 import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, type Value } from './controls.ts'
 import { readBlend } from './blender.ts'
 import { installModel, MIME } from './model-files.ts'
@@ -18,14 +19,12 @@ import type { Page } from 'playwright'
 /** Names of the places in contact.js. */
 const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'belly', 'chest', 'opposite_chest', 'thigh', 'neck_back', 'head_back', 'cheek', 'chin', 'forehead'] as const
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
-const server = new McpServer({ name: 'poseform', version: '0.1.0' }, {
-  instructions: `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
+const INSTRUCTIONS = `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
 После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Позу с рига Sims 4 в .blend загружает load_blend, из .package — load_package. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Голову в градусах ставит set_head. Готовую позу в игру Sims 4 переносит export_sims4.
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
-Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`,
-})
+Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`
 
 const getControls = (page: Page): Promise<Control[]> => page.evaluate(() => window.__poseform.controls())
 const text = (value: string): CallToolResult => {
@@ -70,6 +69,9 @@ async function checkRegion(page: Page, id: string) {
   const regions: { id: string }[] = await page.evaluate(() => window.__poseform.regions())
   if (!regions.some(r => r.id === id)) throw new Error(`Нет части тела "${id}". Есть: ${regions.map(r => r.id).join(', ')}`)
 }
+
+function createServer() {
+const server = new McpServer({ name: 'poseform', version: '0.1.0' }, { instructions: INSTRUCTIONS })
 
 server.registerTool('list_controls', {
   title: 'Список регуляторов',
@@ -641,13 +643,51 @@ server.registerTool('export_sims4', {
     `Проверка: суставы в готовом файле расходятся с позой не больше чем на ${report.worst_cm.toFixed(2)} см (${report.worst}).${report.worst_cm > 1 ? ' Это много: возможно, у модели другие пропорции, чем у взрослого Сима.' : ''}`].join('\n'))
 }))
 
+return server
+}
+
+function flag(name: string) {
+  const eq = process.argv.find(a => a.startsWith(`${name}=`))
+  if (eq) return eq.slice(name.length + 1)
+  const i = process.argv.indexOf(name)
+  const next = i >= 0 ? process.argv[i + 1] : undefined
+  return next && !next.startsWith('-') ? next : undefined
+}
+
+function httpListen() {
+  const raw = flag('--http')
+  if (raw === undefined && !process.argv.includes('--http') && process.env.POSEFORM_HTTP !== '1') return null
+  const bind = raw || process.env.POSEFORM_HTTP_BIND || ''
+  const portFlag = flag('--port') || process.env.POSEFORM_HTTP_PORT
+  let host = DEFAULT_HTTP_HOST, port = Number(portFlag || DEFAULT_HTTP_PORT)
+  if (bind.includes(':')) {
+    const [h, p] = bind.split(':')
+    if (h) host = h
+    if (p) port = Number(p)
+  } else if (bind && bind !== '1') {
+    if (/^\d+$/.test(bind)) port = Number(bind)
+    else host = bind
+  }
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`Некорректный порт HTTP: ${portFlag || bind}`)
+  return { host, port, token: process.env.POSEFORM_MCP_TOKEN }
+}
+
 let closing = false
+let http: Awaited<ReturnType<typeof listenHttp>> | undefined
 async function shutdown() {
   if (closing) return
   closing = true
+  await http?.close()
   await app.close()
   process.exit(0)
 }
 process.on('SIGINT', shutdown).on('SIGTERM', shutdown)
-process.stdin.on('end', shutdown).on('close', shutdown)
-await server.connect(new StdioServerTransport())
+
+const bind = httpListen()
+if (bind) {
+  // -p agents come and go; closing stdin must not stop the studio.
+  http = await listenHttp({ ...bind, createServer })
+} else {
+  process.stdin.on('end', shutdown).on('close', shutdown)
+  await createServer().connect(new StdioServerTransport())
+}
