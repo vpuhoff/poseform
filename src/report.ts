@@ -53,6 +53,26 @@ const WAYS = [['к левому боку модели', 'к правому бо�
 /** A shift in centimetres in words, the largest part first. */
 const shift = (v: V, least = .3) => v.map((x, i) => ({ size: Math.abs(x), word: WAYS[i][x > 0 ? 0 : 1] })).filter(p => p.size >= least).sort((a, b) => b.size - a.size).map(p => `${p.word} ${p.size.toFixed(1)}`).join(', ')
 
+export interface FootContact { side: 'L' | 'R'; gap: number; heel: number; toe: number; ankle: number; touch: boolean; stance: 'sole' | 'toe' | 'heel' | 'edge' | 'air'; verts: number }
+export interface GroundContact { feet: FootContact[]; floor: number; support: string; height: number; hints: string[] }
+const STANCE: Record<FootContact['stance'], string> = { sole: 'подошва', toe: 'носок', heel: 'пятка', edge: 'ребро', air: 'нет' }
+export function describeContact({ feet, floor, support, height, hints }: GroundContact, side: 'L' | 'R' | 'both' = 'both') {
+  const shown = feet.filter(f => side === 'both' || f.side === side)
+  const line = (f: FootContact) => {
+    if (!f.verts) return `${f.side}: на сетке нет вершин стопы.`
+    const hold = f.touch ? `касается, опора ${STANCE[f.stance]}` : 'не касается, стопа в воздухе'
+    return `${f.side}: ${hold}, зазор ${f.gap.toFixed(1)} см, пятка ${f.heel.toFixed(1)}, носок ${f.toe.toFixed(1)}, лодыжка ${f.ankle.toFixed(1)}`
+  }
+  const standing = feet.filter(f => f.touch).map(f => f.side)
+  const hold = standing.length === 2 ? 'Обе стопы касаются пола.' : standing.length === 1 ? `Пол держит стопа ${standing[0]}.` : 'Ни одна стопа не касается пола.'
+  return [
+    `Пол: нижняя точка сетки ${floor.toFixed(1)} см${support ? ` (${support})` : ''}. Высота тела ${height} см.`,
+    ...shown.map(line),
+    hold,
+    ...hints.filter(h => side === 'both' || h.includes(` ${side} `)),
+  ].join('\n')
+}
+
 export interface Clash { part: string; into: string; near: string; share: number; depth: number; way: V | null }
 export function describeClashes(list: Clash[]) {
   const real = list.filter(c => c.depth >= .7)
@@ -89,6 +109,21 @@ export function describeRefined({ better, before, after, changed, clash }: Refin
   const n = (v: number | null | undefined) => v == null ? '—' : `${v.toFixed(1)}°`
   if (!better) return `Заметно лучше не стало, поза не изменена. Ошибка сейчас: ${Object.entries(before).map(([k, v]) => `${k} ${n(v)}`).join(', ')}.`
   return [`Средняя ошибка углов: ${Object.keys(before).map(k => `${k} ${n(before[k])} → ${n(after[k])}`).join(', ')}.`, `Регуляторы: ${JSON.stringify(changed)}`, describeClashes(clash)].join('\n')
+}
+
+export interface ViewMatch {
+  photos: { name: string; yaw: number; pitch: number; error: number; alternates: { yaw: number; pitch: number; error: number }[] }[]
+}
+export function describeMatch({ photos }: ViewMatch) {
+  const n = (v: number) => v.toFixed(2)
+  return [
+    ...photos.map(p => {
+      const near = p.alternates.length ? ` Рядом: ${p.alternates.map(a => `yaw ${a.yaw}°, pitch ${a.pitch}°`).join('; ')}.` : ''
+      return `${p.name}: yaw ${p.yaw}°, pitch ${p.pitch}°, ошибка торса ${n(p.error)}.${near}`
+    }),
+    'Поза не менялась. Это сторона обзора текущей модели, похожая на фото: руки и ноги могут не совпасть.',
+    'Дальше render с этими yaw и pitch. Если поза на фото другая, compare_reference всё ещё снимает модель с ракурса самого фото.',
+  ].join('\n')
 }
 
 export interface Evaluation {

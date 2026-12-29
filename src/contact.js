@@ -225,5 +225,47 @@ Object.assign(window.__poseform, (() => {
     return { before, after: intersections(), arms }
   }
 
-  return { intersections, placeHand, resolveIntersections }
+  const TOUCH = .007, SOLE = .012
+  const cm = y => y * CM
+  /** Lowest y of these vertices, or null if the part has no mesh. */
+  function lowY(ids) {
+    let y = Infinity
+    for (const i of ids) y = Math.min(y, at(i)[1])
+    return y === Infinity ? null : y
+  }
+
+  /**
+   * How each foot meets the floor: gap of the sole mesh, heel and toe, ankle height.
+   * Floor is y = 0 after the studio drops the mesh; a raised body keeps a gap.
+   */
+  function footContact() {
+    solve()
+    const m = mesh(), feet = []
+    let floor = Infinity, support = ''
+    for (let i = 0; i < model.length; i++) if (m.solid[i] && at(i)[1] < floor) { floor = at(i)[1]; support = m.bone[i] }
+    if (floor === Infinity) floor = 0
+    for (const side of ['L', 'R']) {
+      const ids = m.vertices(b => b === side + '_Foot' || b === side + '_Toe')
+      const ankle = joint(side + '_Foot'), tip = B[side + '_Toe'] ? joint(side + '_Toe') : ankle
+      const axis = sub(tip, ankle), span = Math.hypot(...axis) || 1, dir = mul(axis, 1 / span)
+      const along = i => dot(sub(at(i), ankle), dir)
+      const ts = ids.map(along), lo = Math.min(...ts, 0), hi = Math.max(...ts, span)
+      const heelIds = ids.filter(i => along(i) <= lo + (hi - lo) * .4)
+      const toeIds = ids.filter(i => along(i) >= lo + (hi - lo) * .6)
+      const gap = lowY(ids), heel = lowY(heelIds) ?? gap, toe = lowY(toeIds) ?? gap
+      const touch = gap !== null && gap <= TOUCH
+      const stance = !touch ? 'air' : heel <= TOUCH && toe <= TOUCH ? 'sole' : toe <= TOUCH && heel > toe + SOLE ? 'toe' : heel <= TOUCH && toe > heel + SOLE ? 'heel' : 'edge'
+      feet.push({ side, gap: cm(gap ?? 0), heel: cm(heel ?? 0), toe: cm(toe ?? 0), ankle: cm(ankle[1]), touch, stance, verts: ids.length })
+    }
+    const planted = feet.filter(f => f.stance === 'sole')
+    const hints = feet.flatMap(f => {
+      const other = planted.find(p => p.side !== f.side)
+      if (!other || f.stance === 'sole') return []
+      if (f.ankle <= other.ankle + 2.5) return []
+      return [`Лодыжка ${f.side} на ${f.ankle.toFixed(1)} см, у стоящей стопы ${other.ankle.toFixed(1)} см: одними регуляторами стопы подошву не опустить, нужны колено или таз.`]
+    })
+    return { feet, floor: cm(floor), support, height: state.root__height ?? 0, hints }
+  }
+
+  return { intersections, placeHand, resolveIntersections, footContact }
 })())

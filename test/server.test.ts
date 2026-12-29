@@ -146,6 +146,28 @@ test('export: many views at once, background, nothing written on a clash', async
   await fails('export', { format: 'json', path: join(dir, 'z.json'), views: ['front'] }, /только для png/)
 })
 
+test('check_contact measures whether each sole meets the floor', async () => {
+  await ok('reset_controls', { include_general: true })
+  assert.match((await ok('check_contact')).text, /R: не касается[^]*Лодыжка R на .*нужны колено или таз/) // the example stands on the left leg
+  await ok('set_controls', { values: { body: 0, hands: 0, face: 0 } })
+  const pose = (await ok('get_pose')).text, planted = (await ok('check_contact')).text
+  assert.match(planted, /L: касается, опора подошва/)
+  assert.match(planted, /R: касается, опора подошва/)
+  assert.match(planted, /Обе стопы касаются пола/)
+  assert.equal((await ok('get_pose')).text, pose)
+  await ok('set_controls', { values: { thigh_L_lift: 45 } })
+  const lifted = (await ok('check_contact')).text
+  assert.match(lifted, /L: не касается, стопа в воздухе/)
+  assert.match(lifted, /R: касается/)
+  assert.match(lifted, /Пол держит стопа R/)
+  assert.match((await ok('check_contact', { side: 'L' })).text, /L: не касается/)
+  assert.doesNotMatch((await ok('check_contact', { side: 'L' })).text, /^R:/m)
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { body: 0, hands: 0, face: 0, foot_L_flex: -50 } })
+  assert.match((await ok('check_contact')).text, /L: касается, опора носок/)
+  await ok('reset_controls', { include_general: true })
+})
+
 test('check_intersections sees a hand inside the body', async () => {
   await ok('reset_controls', { include_general: true }); await ok('set_controls', { values: { body: 0, hands: 0, face: 0 } })
   assert.equal((await ok('check_intersections')).text, 'Пересечений нет.')
@@ -206,8 +228,8 @@ test('export_sims4: a package and a clip with the pose, checked joint by joint',
 })
 
 test('comparing needs photos', async () => {
-  await fails('evaluate_reference', {}, /Сначала вызовите load_reference/); await fails('compare_reference', {}, /load_reference/); await fails('refine_to_reference', { region: 'arm', side: 'L' }, /load_reference/); await fails('refine_face_to_reference', {}, /load_reference/)
-  await fails('evaluate_reference', { yaws: [0] }, /вместе с path/)
+  await fails('evaluate_reference', {}, /Сначала вызовите load_reference/); await fails('compare_reference', {}, /load_reference/); await fails('match_view', {}, /load_reference/); await fails('refine_to_reference', { region: 'arm', side: 'L' }, /load_reference/); await fails('refine_face_to_reference', {}, /load_reference/)
+  await fails('evaluate_reference', { yaws: [0] }, /вместе с path/); await fails('match_view', { yaws: [0] }, /вместе с path/)
 })
 
 test('the male model is Mortimer Goth from models/, without load_model', async () => {

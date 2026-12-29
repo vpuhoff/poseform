@@ -26,18 +26,23 @@ Object.assign(window.__poseform, (() => {
     return createImageBitmap(new Blob([bytes], { type: mime }))
   }
 
-  /** The model from the camera angle of a photo, seen by the same detector as the photo. */
-  async function look(photo) {
-    const o = { width: WIDTH, height: HEIGHT, columns: 1, views: [{ yaw: photo.view?.yaw ?? 0, pitch: photo.view?.pitch ?? 0, label: '' }], zoom: 1, grid: false, floor: false, labels: false, skeleton: false, mime: 'image/png' }
+  /** The model from a camera angle, seen by the same detector as the photo. */
+  async function lookAt(yaw, pitch, width = WIDTH, height = HEIGHT) {
+    const o = { width, height, columns: 1, views: [{ yaw, pitch, label: '' }], zoom: 1, grid: false, floor: false, labels: false, skeleton: false, mime: 'image/png' }
     const picture = async background => bitmapOf(__poseform.capture({ ...o, background }).data, 'image/png')
-    const canvas = document.createElement('canvas'); canvas.width = WIDTH; canvas.height = HEIGHT
+    const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
     const shown = await picture('#8a8d92')
     canvas.getContext('2d').drawImage(shown, 0, 0)
     shown.close()
     const found = (await detector('Pose')).detect(canvas).landmarks?.[0]
-    const figureOf = found && figure(found.map(xyz), found.map(p => p.visibility ?? 1), [WIDTH, HEIGHT])
+    const figureOf = found && figure(found.map(xyz), found.map(p => p.visibility ?? 1), [width, height])
     releaseCanvas(canvas)
     return { clear: () => picture(null), figure: figureOf }
+  }
+
+  /** The model from the camera angle of a photo, seen by the same detector as the photo. */
+  async function look(photo) {
+    return lookAt(photo.view?.yaw ?? 0, photo.view?.pitch ?? 0)
   }
 
   function known() {
@@ -190,6 +195,119 @@ Object.assign(window.__poseform, (() => {
 
   async function evaluate() { const { result, missed } = await compared(); return { ...result, missed } }
 
+  // ---------- Camera of the current pose, as on the photo ----------
+  const wrap = d => ((d + 180) % 360 + 360) % 360 - 180
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+  const span = v => Math.hypot(v[0], v[1])
+  const heading = v => Math.atan2(v[1], v[0]) * DEGREES
+  const turn = (a, b) => Math.abs(wrap(a - b))
+  const SEARCH = { width: 360, height: 480 }
+
+  /** Torso cues that stay useful when the arms and legs differ from the photo. */
+  function torsoView(fig) {
+    if (!fig?.seen[11] || !fig.seen[12] || !fig.seen[23] || !fig.seen[24]) return null
+    const shoulders = sub(fig.at[11], fig.at[12]), hips = sub(fig.at[23], fig.at[24])
+    const vis = i => fig.seen[i] ? 1 : 0
+    return {
+      shoulderSpan: span(shoulders), hipSpan: span(hips),
+      shoulderAng: heading(shoulders), hipAng: heading(hips),
+      facing: Math.sign(fig.at[11][0] - fig.at[12][0]),
+      hipFacing: Math.sign(fig.at[23][0] - fig.at[24][0]),
+      nose: fig.seen[0] ? 1 : 0,
+      noseX: fig.seen[0] ? fig.at[0][0] - fig.at.chest[0] : 0,
+      headY: fig.seen[0] ? fig.at[0][1] : fig.at.chest[1] - .45,
+      leftShoulder: vis(11), rightShoulder: vis(12),
+    }
+  }
+
+  function torsoError(seen, wanted, pitch, photoPitch) {
+    const side = (a, b) => a && b && a !== b ? 1 : 0
+    // Span and head height also follow body proportions, so they stay weaker than facing and the nose.
+    const tilt = photoPitch == null ? pitch : pitch - photoPitch
+    return Math.hypot(
+      (seen.shoulderSpan - wanted.shoulderSpan) * 1.1,
+      (seen.hipSpan - wanted.hipSpan) * .8,
+      turn(seen.shoulderAng, wanted.shoulderAng) / 40,
+      turn(seen.hipAng, wanted.hipAng) / 50,
+      side(seen.facing, wanted.facing) * 1.6,
+      side(seen.hipFacing, wanted.hipFacing) * .8,
+      (seen.nose - wanted.nose) * .8,
+      (seen.noseX - wanted.noseX) * 1.6,
+      (seen.headY - wanted.headY) * .45,
+      (seen.leftShoulder - wanted.leftShoulder) * .4,
+      (seen.rightShoulder - wanted.rightShoulder) * .4,
+      tilt * .012,
+    )
+  }
+
+  async function consider(yaw, pitch, wanted, photoPitch) {
+    const shot = await lookAt(wrap(yaw), clamp(pitch, -85, 85), SEARCH.width, SEARCH.height)
+    const view = shot.figure && torsoView(shot.figure)
+    const at = { yaw: wrap(yaw), pitch: clamp(pitch, -85, 85) }
+    return view ? { ...at, error: torsoError(view, wanted, at.pitch, photoPitch) } : null
+  }
+
+  function keepBest(best, next) {
+    return next && (!best || next.error < best.error - 1e-6) ? next : best
+  }
+
+  function apartViews(list, gap = 25) {
+    const out = []
+    for (const item of list) if (out.every(other => turn(item.yaw, other.yaw) >= gap || Math.abs(item.pitch - other.pitch) >= 8)) out.push(item)
+    return out
+  }
+
+  async function matchPhoto(photo) {
+    const wanted = torsoView(figure(photo.landmarks, photo.visibility, photo.size))
+    if (!wanted) throw Error(`${photo.name}: на фото не видно плеч и таза, ракурс по корпусу не найти`)
+    const photoPitch = photo.view?.pitch
+    const pitches = [...new Set([photoPitch ?? 0, -10, 0, 8, 14].map(v => Math.round(v)))]
+    const ranked = []
+    let best = null
+    for (let yaw = -180; yaw < 180; yaw += 30) for (const pitch of pitches) {
+      const hit = await consider(yaw, pitch, wanted, photoPitch)
+      if (hit) { ranked.push(hit); best = keepBest(best, hit) }
+    }
+    if (!best) throw Error(`${photo.name}: модель не распозналась ни с одного ракурса`)
+    for (const yaw of [-20, -15, -10, -5, 5, 10, 15, 20]) best = keepBest(best, await consider(best.yaw + yaw, best.pitch, wanted, photoPitch))
+    for (const pitch of [-8, -4, 4, 8]) best = keepBest(best, await consider(best.yaw, best.pitch + pitch, wanted, photoPitch))
+    ranked.push(best)
+    ranked.sort((a, b) => a.error - b.error)
+    return { name: photo.name, yaw: Math.round(best.yaw), pitch: Math.round(best.pitch), error: best.error, alternates: apartViews(ranked).slice(1, 3).map(({ yaw, pitch, error }) => ({ yaw: Math.round(yaw), pitch: Math.round(pitch), error })) }
+  }
+
+  async function matchView() {
+    const photos = known(), found = []
+    for (const photo of photos) found.push(await matchPhoto(photo))
+    return { photos: found }
+  }
+
+  async function matchPicture({ width = 280, height = 400 } = {}) {
+    const result = await matchView(), photos = known()
+    const columns = Math.min(photos.length, 4), rows = Math.ceil(photos.length / columns)
+    const out = document.createElement('canvas'), g = out.getContext('2d')
+    out.width = columns * width * 2; out.height = rows * height
+    g.fillStyle = '#5b5d62'; g.fillRect(0, 0, out.width, out.height)
+    for (const [i, photo] of photos.entries()) {
+      const view = result.photos[i], image = await bitmapOf(photo.data, photo.mime)
+      const shot = await lookAt(view.yaw, view.pitch, width, height), clear = await shot.clear()
+      const x = i % columns * width * 2, y = Math.floor(i / columns) * height
+      const fit = (src, sx, sw, sh) => {
+        const k = Math.min(width / sw, height / sh), dw = sw * k, dh = sh * k
+        g.drawImage(src, sx + (width - dw) / 2, y + (height - dh) / 2, dw, dh)
+      }
+      fit(image, x, photo.size[0], photo.size[1])
+      fit(clear, x + width, width, height)
+      const label = `${photo.name}  yaw ${view.yaw}  pitch ${view.pitch}`
+      g.font = '600 14px sans-serif'; g.fillStyle = '#000b'; g.fillRect(x + 6, y + 6, g.measureText(label).width + 14, 24)
+      g.fillStyle = '#fff'; g.fillText(label, x + 13, y + 23)
+      image.close(); clear.close()
+    }
+    const shot = { data: out.toDataURL('image/jpeg', .9).split(',')[1], width: out.width, height: out.height, result }
+    releaseCanvas(out)
+    return shot
+  }
+
   const LINES = [[11, 12, 24, 23, 11], [11, 13, 15], [12, 14, 16], [23, 25, 27, 31], [24, 26, 28, 32]]
   function lines(g, f, place, colour) {
     g.save(); g.strokeStyle = colour; g.fillStyle = colour; g.lineWidth = 2.5; g.lineJoin = 'round'
@@ -239,5 +357,5 @@ Object.assign(window.__poseform, (() => {
     return shot
   }
 
-  return { evaluate, picture, refine }
+  return { evaluate, picture, refine, matchView, matchPicture }
 })())

@@ -118,6 +118,46 @@ test('evaluate and picture: an exact copy has no error, a moved arm is found, pr
   assert.match(describeEvaluation(r.arm), /L предплечье/)
 })
 
+test('match_view finds the camera of the current pose from the torso, even if a limb moved', async () => {
+  const r = await app.run(page => page.evaluate(async data => {
+    const w = window as any, api = w.__poseform, before = w.detector, ev = w.eval, start = api.snapshot()
+    const { bones, sub, add, rotate }: any = ev('({ bones: () => B, sub, add, rotate })')
+    const seen = (yaw: number, pitch: number, width: number, height: number) => {
+      const B = bones(), a = yaw * Math.PI / 180, b = pitch * Math.PI / 180, middle = B.Pelvis.pos, at: any = { 0: B.Head.pos }
+      for (const [s, k] of [['L', 0], ['R', 1]] as const) {
+        for (const [n, i] of [['UpperArm', 11], ['Forearm', 13], ['Hand', 15], ['Thigh', 23], ['Calf', 25], ['Foot', 27]] as const) at[i + k] = B[`${s}_${n}`].pos
+        at[31 + k] = add(B[s + '_Foot'].pos, rotate(B[s + '_Foot'].q, api.toeTip(s)))
+      }
+      const p = Array.from({ length: 33 }, (_, i) => {
+        const [x, y, z] = at[i] ? sub(at[i], middle) : [0, 0, 0]
+        const side = x * Math.cos(a) - z * Math.sin(a), depth = x * Math.sin(a) + z * Math.cos(a)
+        return { visible: at[i] ? 1 : 0, x: side, y: y * Math.cos(b) - depth * Math.sin(b) }
+      })
+      const wide = height / width
+      return { landmarks: [p.map(q => ({ x: .5 + q.x / 3 * wide, y: .5 - q.y / 3, z: 0, visibility: q.visible }))], worldLandmarks: [p.map(q => ({ x: q.x, y: -q.y, z: 0 }))] }
+    }
+    const capture = api.capture
+    let view = { yaw: 0, pitch: 0 }
+    try {
+      api.apply({ ...api.defaults(), body: 0, hands: 0, face: 0 })
+      const photo = seen(90, 12, 1, 1)
+      w.detector = async (which: string) => ({ detect: () => which === 'Pose' ? photo : { landmarks: [] } })
+      await api.reference([{ data, mime: 'image/png', name: 'side.png' }], false)
+      api.apply({ arm_L_lift: 35, elbow_L_bend: 40 })
+      const pose = api.snapshot()
+      api.capture = (o: { views: { yaw: number; pitch: number }[] }) => { view = o.views[0]; return capture(o) }
+      w.detector = async (which: string) => ({ detect: (image: HTMLCanvasElement) => which === 'Pose' ? seen(view.yaw, view.pitch, image.width, image.height) : { landmarks: [] } })
+      const found = await api.matchView(), picture = await api.matchPicture({ width: 96, height: 128 })
+      return { found, picture: { width: picture.width, height: picture.height }, same: JSON.stringify(pose) === JSON.stringify(api.snapshot()) }
+    } finally { api.capture = capture; w.detector = before; api.apply(start.state, start.pose) }
+  }, png.toString('base64')))
+  const view = r.found.photos[0]
+  assert.ok(Math.abs(view.yaw - 90) < 20, JSON.stringify(view))
+  assert.ok(Math.abs(view.pitch - 12) < 12, JSON.stringify(view))
+  assert.equal(r.picture.width, 192)
+  assert.equal(r.same, true)
+})
+
 test('refine finds the arm and the leg of the photos, and stops when it fits', async () => {
   const r = await app.run(page => page.evaluate(async data => {
     const w = window as any, api = w.__poseform, before = w.detector, ev = w.eval, yaws = [0, 90, 180], start = api.snapshot()

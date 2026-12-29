@@ -15,15 +15,15 @@ import { installModel, MIME } from './model-files.ts'
 import { checkPackage, describeInspect, inspectPackage, readPackage } from './package.ts'
 import { keepExcept, mergeParts, PARTS, type Part, type PoseFile } from './parts.ts'
 import { buildPosePlayer, buildSims4 } from './sims4.ts'
-import { describeClashes, describeEffects, describeEvaluation, describeFaceRefined, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type FaceRefined, type RawPhoto, type Refined, type Resolved, type Skeleton } from './report.ts'
+import { describeClashes, describeContact, describeEffects, describeEvaluation, describeFaceRefined, describeMatch, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type FaceRefined, type GroundContact, type RawPhoto, type Refined, type Resolved, type Skeleton, type ViewMatch } from './report.ts'
 import type { Page } from 'playwright'
 
 /** Names of the places in contact.js. */
 const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'belly', 'chest', 'opposite_chest', 'thigh', 'neck_back', 'head_back', 'cheek', 'chin', 'forehead'] as const
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
 const INSTRUCTIONS = `Управление Poseform — 3D-студией поз. Как правильно пользоваться сервером, читайте инструментом docs: без аргументов он отдаёт GUIDE.md. Порядок работы: docs → status → list_controls → set_controls → render → правки.
-Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
-После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Свою .dae загружает load_model. Позу на риг Sims 4 в .blend пишет export_blend; обратно load_blend и сразу рендер. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Вид как в CAS — render с cas: true, поза студии не меняется. Голову в градусах ставит set_head. Позу слева направо отражает flip_pose; повторный вызов возвращает исходную. Комплект для мода — export_mod; готовый CAS .package — export_sims4; набор Pose Player — export_pose_player. Состав .package смотрит inspect_package, проверку — check_package. Для сборки .blend из .dae нужен Blender 4.x (blender_45 или BLENDER_DAE).
+Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Касается ли стопа пола — check_contact, без рендера. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Если поза в студии другая, похожий ракурс текущей модели ищет match_view. Свою .dae загружает load_model. Позу на риг Sims 4 в .blend пишет export_blend; обратно load_blend и сразу рендер. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Вид как в CAS — render с cas: true, поза студии не меняется. Голову в градусах ставит set_head. Позу слева направо отражает flip_pose; повторный вызов возвращает исходную. Комплект для мода — export_mod; готовый CAS .package — export_sims4; набор Pose Player — export_pose_player. Состав .package смотрит inspect_package, проверку — check_package. Для сборки .blend из .dae нужен Blender 4.x (blender_45 или BLENDER_DAE).
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`
@@ -679,6 +679,36 @@ server.registerTool('compare_reference', {
   result.content.push({ type: 'image', data: shot.data, mimeType: 'image/jpeg' })
   return result
 }))
+
+server.registerTool('match_view', {
+  title: 'Ракурс как на фото',
+  description: 'Ищет yaw и pitch, с которых торс текущей модели виден примерно как на фото последнего load_reference. Руки и ноги не сравнивает: позы могут отличаться. Позу не меняет. С path сначала распознаёт фото без переноса. Найденные углы подходят для render. compare_reference по-прежнему снимает модель с ракурса самого фото.',
+  inputSchema: {
+    path: photoPaths.optional().describe('Другие фото; они распознаются, поза с них не переносится'),
+    yaws: yawList.optional().describe('Известные углы камер для path'),
+    save_path: z.string().optional().describe('Сохранить картинку: фото и модель с найденного ракурса'), overwrite: z.boolean().default(false),
+  },
+  annotations: { destructiveHint: false, openWorldHint: true },
+}, ({ path, yaws, save_path, overwrite }) => app.run(async page => {
+  if (yaws && !path) throw new Error('yaws передаются вместе с path')
+  const file = save_path && await checkTarget(save_path, '.jpg', overwrite)
+  if (path) {
+    const r: { photos: Photo[] } = await page.evaluate(([f, y]) => window.__poseform.reference(f, false, y ?? undefined), [await readPhotos(path, yaws), yaws ?? null] as const)
+    if (!r.photos.some(p => p.recognised)) throw new Error('На этих фото человек не найден')
+  }
+  const shot: { data: string; width: number; height: number; result: ViewMatch } = await page.evaluate(() => window.__poseform.matchPicture())
+  if (file) await write(file, Buffer.from(shot.data, 'base64'))
+  const result = text(`${shot.width}×${shot.height}. ${describeMatch(shot.result)}${file ? `\nСохранено: ${file}` : ''}`)
+  result.content.push({ type: 'image', data: shot.data, mimeType: 'image/jpeg' })
+  return result
+}))
+
+server.registerTool('check_contact', {
+  title: 'Касание стоп пола',
+  description: 'Считает по сетке, касается ли каждая стопа пола: зазор подошвы, пятки и носка, высота лодыжки и тип опоры. Рендер не нужен. Если лодыжка заметно выше, чем у стоящей стопы, пишет, что одними регуляторами стопы подошву не опустить. Позу не меняет.',
+  inputSchema: { side: z.enum(['L', 'R', 'both']).default('both').describe('Стопа модели') },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+}, ({ side }) => app.run(async page => text(describeContact(await page.evaluate(() => window.__poseform.footContact()) as GroundContact, side))))
 
 server.registerTool('check_intersections', {
   title: 'Пересечения частей тела',
