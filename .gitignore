@@ -2,3 +2,5 @@ node_modules/
 output/
 __pycache__/
 poses/*
+.cursor/mcp.json
+*.blend

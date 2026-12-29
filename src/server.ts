@@ -4,11 +4,12 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve as absolute } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { PoseformApp } from './app.ts'
 import { DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, listenHttp } from './http.ts'
 import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, type Value } from './controls.ts'
-import { flipBlend, readBlend } from './blender.ts'
+import { flipBlend, readBlend, writeBlend } from './blender.ts'
 import { flipPoseFile } from './flip.ts'
 import { installModel, MIME } from './model-files.ts'
 import { readPackage } from './package.ts'
@@ -20,9 +21,9 @@ import type { Page } from 'playwright'
 /** Names of the places in contact.js. */
 const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'belly', 'chest', 'opposite_chest', 'thigh', 'neck_back', 'head_back', 'cheek', 'chin', 'forehead'] as const
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
-const INSTRUCTIONS = `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
+const INSTRUCTIONS = `Управление Poseform — 3D-студией поз. Как правильно пользоваться сервером, читайте инструментом docs: без аргументов он отдаёт GUIDE.md. Порядок работы: docs → status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
-После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Позу с рига Sims 4 в .blend загружает load_blend, из .package — load_package. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Голову в градусах ставит set_head. Позу слева направо отражает flip_pose; повторный вызов возвращает исходную. Готовую позу в игру Sims 4 переносит export_sims4.
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Свою .dae загружает load_model. Позу на риг Sims 4 в .blend пишет export_blend; обратно load_blend и сразу рендер. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Вид как в CAS — render с cas: true, поза студии не меняется. Голову в градусах ставит set_head. Позу слева направо отражает flip_pose; повторный вызов возвращает исходную. Комплект для мода — export_mod; готовый .package — export_sims4. Для сборки .blend из .dae нужен Blender 4.x (blender_45 или BLENDER_DAE).
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`
@@ -71,8 +72,32 @@ async function checkRegion(page: Page, id: string) {
   if (!regions.some(r => r.id === id)) throw new Error(`Нет части тела "${id}". Есть: ${regions.map(r => r.id).join(', ')}`)
 }
 
+const DOCS = {
+  guide: { file: 'GUIDE.md', uri: 'poseform://docs/guide', title: 'Гайд Poseform MCP', description: 'Как правильно работать с MCP: цикл позы, фото, Blender и мод' },
+  agents: { file: 'AGENTS.md', uri: 'poseform://docs/agents', title: 'Правила агента', description: 'Краткие инструкции агенту: подключение, Chromium, порядок инструментов' },
+  readme: { file: 'README.md', uri: 'poseform://docs/readme', title: 'Справка Poseform MCP', description: 'Установка, подключение клиентов, все инструменты и ограничения' },
+} as const
+type DocTopic = keyof typeof DOCS
+const DOC_TOPICS = Object.keys(DOCS) as [DocTopic, ...DocTopic[]]
+const docPath = (topic: DocTopic) => fileURLToPath(new URL(`../${DOCS[topic].file}`, import.meta.url))
+const readDoc = (topic: DocTopic) => readFile(docPath(topic), 'utf8')
+
 function createServer() {
 const server = new McpServer({ name: 'poseform', version: '0.1.0' }, { instructions: INSTRUCTIONS })
+
+for (const topic of DOC_TOPICS) {
+  const doc = DOCS[topic]
+  server.registerResource(topic, doc.uri, { title: doc.title, description: doc.description, mimeType: 'text/markdown' }, async uri => ({
+    contents: [{ uri: uri.href, mimeType: 'text/markdown', text: await readDoc(topic) }],
+  }))
+}
+
+server.registerTool('docs', {
+  title: 'Документация Poseform',
+  description: 'Читает, как правильно пользоваться MCP. Без аргументов отдаёт GUIDE.md. topic: guide — полный гайд, agents — правила агента, readme — установка и все инструменты. Студию не открывает. Вызывайте в начале работы и когда нужен порядок цикла или ограничения инструмента.',
+  inputSchema: { topic: z.enum(DOC_TOPICS).default('guide').describe('guide — как работать, agents — правила агента, readme — полная справка') },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+}, async ({ topic }) => text(await readDoc(topic)))
 
 server.registerTool('list_controls', {
   title: 'Список регуляторов',
@@ -117,7 +142,7 @@ server.registerTool('reset_controls', {
 
 server.registerTool('render', {
   title: 'Рендер с ракурсов',
-  description: 'Картинка текущей позы с одного или нескольких ракурсов (коллаж). Вид в окне пользователя не меняется. focus даёт крупный план части тела.',
+  description: 'Картинка текущей позы с одного или нескольких ракурсов (коллаж). Вид в окне пользователя не меняется. focus даёт крупный план части тела. cas: true снимает вид как в CAS, текущая поза не меняется.',
   inputSchema: {
     views: z.array(viewSchema).min(1).max(8).default(['front', 'three_quarter_left', 'model_left', 'back']),
     focus: focusSchema.optional(),
@@ -127,20 +152,21 @@ server.registerTool('render', {
     skeleton: z.boolean().optional().describe('Показать кости только на этом рендере'),
     textures: z.boolean().optional().describe('false — серая модель, форма читается лучше'),
     grid: z.boolean().default(true),
+    cas: z.boolean().default(false).describe('true — кадр как в CAS: поза отражается только на время снимка'),
     save_path: z.string().optional().describe('Также сохранить картинку в .jpg'),
     overwrite: z.boolean().default(false),
   },
   annotations: { destructiveHint: false, openWorldHint: false },
-}, ({ views, focus, save_path, overwrite, width, height, ...o }) => app.run(async page => {
+}, ({ views, focus, save_path, overwrite, width, height, cas, ...o }) => app.run(async page => {
   if (focus) await checkRegion(page, focus.region)
   const file = save_path && await checkTarget(save_path, '.jpg', overwrite)
   const single = views.length === 1
   const shot: { data: string; width: number; height: number } = await page.evaluate(a => window.__poseform.capture(a), {
-    ...o, focus, views: views.map(toView), columns: 4, labels: true, background: '#24262b', mime: 'image/jpeg',
+    ...o, focus, cas, views: views.map(toView), columns: 4, labels: true, background: '#24262b', mime: 'image/jpeg',
     width: width ?? (single ? 768 : 400), height: height ?? (single ? 1024 : 600),
   })
   if (file) await write(file, Buffer.from(shot.data, 'base64'))
-  const result = text(`${shot.width}×${shot.height}: ${views.map(v => toView(v).label).join(', ')}${file ? `\nСохранено: ${file}` : ''}`)
+  const result = text(`${shot.width}×${shot.height}: ${views.map(v => toView(v).label).join(', ')}${cas ? ' (CAS)' : ''}${file ? `\nСохранено: ${file}` : ''}`)
   result.content.push({ type: 'image', data: shot.data, mimeType: 'image/jpeg' })
   return result
 }))
@@ -162,15 +188,68 @@ function baseOf({ base, source }: Status) {
     ?? [source?.file && `файл ${source.file}`, photos && `фото ${photos}`].filter(Boolean).join('; ')) + '.'
 }
 
+const MALE_DAE = fileURLToPath(new URL('../models/MortimerGoth/MortimerGoth.dae', import.meta.url))
+let customDae = '', photoFiles: string[] = [], lastBlend = ''
+
+function currentDae(sex?: string) {
+  if (sex === 'custom') return customDae
+  if (sex === 'male') return MALE_DAE
+  return customDae
+}
+
+function pathLines(sex?: string) {
+  const dae = sex ? currentDae(sex) : customDae
+  return [
+    dae && `Модель DAE: ${dae}`,
+    !sex && `Модель DAE (мужская): ${MALE_DAE}`,
+    photoFiles.length && `Фото: ${photoFiles.join(', ')}`,
+    lastBlend && `Blend: ${lastBlend}`,
+  ].filter(Boolean) as string[]
+}
+
+const NAME_RE = /^[A-Za-z0-9_]+$/
+const PREVIEW_VIEWS = (['front', 'three_quarter_left', 'model_left', 'back'] as const).map(toView)
+
+async function collage(page: Page, cas = false) {
+  return page.evaluate(a => window.__poseform.capture(a), {
+    views: PREVIEW_VIEWS, columns: 4, labels: true, background: '#24262b', mime: 'image/jpeg',
+    width: 400, height: 600, zoom: 1, grid: true, cas,
+  }) as Promise<{ data: string; width: number; height: number }>
+}
+
+function withShot(message: string, shot: { data: string; width: number; height: number }) {
+  const result = text(`${message}\n${shot.width}×${shot.height}: ${PREVIEW_VIEWS.map(v => v.label).join(', ')}`)
+  result.content.push({ type: 'image', data: shot.data, mimeType: 'image/jpeg' })
+  return result
+}
+
+async function currentRig(page: Page, rig?: string) {
+  if (rig) {
+    const file = absolute(rig)
+    if (!await stat(file).catch(() => null)) throw new Error(`Нет рига: ${file}`)
+    const ext = extname(file).toLowerCase()
+    if (ext !== '.dae' && ext !== '.blend') throw new Error('rig: нужен .dae или .blend')
+    return file
+  }
+  const sex = SEX[Number((await getControls(page)).find(c => c.id === 'sex')!.value)]
+  if (sex === 'custom') {
+    if (!customDae) throw new Error('Своя модель загружена без пути. Передайте rig к .dae или .blend')
+    return customDae
+  }
+  if (sex === 'male') return MALE_DAE
+  throw new Error('Для встроенной женской модели укажите rig или сначала загрузите .dae через load_model')
+}
+
 server.registerTool('status', {
   title: 'Состояние сессии',
-  description: 'Какая модель на экране, откуда взята базовая поза (пример, фото, файл), сколько ручных правок и шагов в истории. Не открывает студию, если она закрыта. Вызывайте в начале новой задачи.',
+  description: 'Какая модель на экране, откуда взята базовая поза (пример, фото, файл), сколько ручных правок и шагов в истории. Печатает пути DAE, фото и последнего .blend, если они известны. Не открывает студию, если она закрыта. Вызывайте в начале новой задачи.',
   annotations: { readOnlyHint: true, openWorldHint: false },
 }, async () => {
-  if (!app.opened) return text('Студия ещё не открыта. Она откроется при первом вызове другого инструмента, с позой из примера.')
+  const extra = pathLines()
+  if (!app.opened) return text(['Студия ещё не открыта. Она откроется при первом вызове другого инструмента, с позой из примера.', ...extra].join('\n'))
   return app.run(async page => {
     const s: Status = await page.evaluate(() => window.__poseform.status())
-    return text([`Модель: ${SEX[s.sex]}${s.model ? ` (${s.model})` : ' (встроенная)'}.`, baseOf(s), `Ручных правок: ${s.edits}.`, `История: отменить можно ${s.undo}, повторить ${s.redo}.`].join('\n'))
+    return text([`Модель: ${SEX[s.sex]}${s.model ? ` (${s.model})` : ' (встроенная)'}.`, baseOf(s), `Ручных правок: ${s.edits}.`, `История: отменить можно ${s.undo}, повторить ${s.redo}.`, ...pathLines(SEX[s.sex])].join('\n'))
   })
 })
 
@@ -291,7 +370,7 @@ server.registerTool('load_state', {
 
 server.registerTool('load_blend', {
   title: 'Поза из Blender',
-  description: 'Читает позу рига Sims 4 из .blend и ставит её на модель. Берутся повороты костей b__Имя__ и сдвиги бровей и рта: текущий кадр, либо action и frame. Если в сцене pose_flipped, поза показана как в CAS и отражается обратно. Модель на экране не меняется. Регуляторы после загрузки с нуля: правки уже в костях. Нужен Blender 2.93+ (путь в BLENDER, если его нет в PATH). keep оставляет части текущей позы: например head и face, чтобы взять из файла только тело.',
+  description: 'Читает позу рига Sims 4 из .blend и ставит её на модель, затем возвращает коллаж front, three_quarter_left, model_left, back. Берутся повороты костей b__Имя__ и сдвиги бровей и рта: текущий кадр, либо action и frame. Если в сцене pose_flipped, поза показана как в CAS и отражается обратно. Модель на экране не меняется. Регуляторы после загрузки с нуля: правки уже в костях. Нужен Blender 2.93+ (путь в BLENDER, если его нет в PATH). keep оставляет части текущей позы: например head и face, чтобы взять из файла только тело. Сверку с фото делайте отдельно через compare_reference.',
   inputSchema: {
     path: z.string().describe('Файл .blend с арматурой рига Sims 4'),
     action: z.string().optional().describe('Имя Action; иначе текущий Action арматуры или единственный в файле'),
@@ -312,11 +391,12 @@ server.registerTool('load_blend', {
   const data = restore ? fileSchema.parse(flipPoseFile(parsed.data as PoseFile)) : parsed.data
   return app.run(async page => {
     const loaded = await applyPoseFile(page, file, data, true, keep)
+    lastBlend = file
     const from = report ? [`арматура ${report.armature}`, report.action ? `Action ${report.action}` : 'текущая поза', `кадр ${report.frame}`, `костей ${report.bones}`, restore ? 'отражение: да' : 'отражение: нет'].join(', ') : ''
     const flipped = report?.pose_flipped ? '\nВ файле pose_flipped: в Blender поза показана как в CAS.' : ''
     const warn = report && report.axes_fit_error_cm > 2 ? `\nРиг заметно отличается от взрослого Sims 4 (${report.axes_fit_error_cm} см).` : ''
     const more = report && report.actions.length > 1 ? `\nВ файле Action: ${report.actions.join(', ')}.` : ''
-    return text(`${loaded}${from ? `\nИз Blender: ${from}.` : ''}${flipped}${warn}${more}`)
+    return withShot(`${loaded}${from ? `\nИз Blender: ${from}.` : ''}${flipped}${warn}${more}`, await collage(page))
   })
 })
 
@@ -384,7 +464,7 @@ server.registerTool('flip_pose', {
 
 server.registerTool('apply_parts', {
   title: 'Взять части позы из файла',
-  description: 'Берёт из файла только указанные части, остальное оставляет как сейчас. parts: body — корпус, руки и ноги без кистей; hands — кисти и пальцы; head — поворот головы; face — мимика. Файл .json, .blend или .package. Для .blend при нескольких Action сначала загрузите его через load_blend.',
+  description: 'Берёт из файла только указанные части, остальное оставляет как сейчас. parts: body — корпус, руки и ноги без кистей; hands — кисти и пальцы; head — поворот головы; face — мимика. Файл .json, .blend или .package. Для .blend при нескольких Action сначала загрузите его через load_blend. Если источник .blend, в ответе тот же коллаж, что у load_blend.',
   inputSchema: {
     path: z.string().describe('.json, .blend или .package'),
     parts: z.array(z.enum(PARTS)).min(1).describe('Какие части взять из файла'),
@@ -392,7 +472,12 @@ server.registerTool('apply_parts', {
   annotations: { destructiveHint: false, openWorldHint: false },
 }, ({ path, parts }) => app.run(async page => {
   const { file, data, keepSex, note } = await readPosePath(path)
-  return text(await applyPoseFile(page, file, data, keepSex, keepExcept(parts)) + note)
+  const loaded = await applyPoseFile(page, file, data, keepSex, keepExcept(parts)) + note
+  if (extname(file).toLowerCase() === '.blend') {
+    lastBlend = file
+    return withShot(loaded, await collage(page))
+  }
+  return text(loaded)
 }))
 
 const DEG = 180 / Math.PI
@@ -466,6 +551,7 @@ server.registerTool('load_model', {
   annotations: { destructiveHint: false, openWorldHint: false },
 }, ({ path, textures }) => app.run(async page => {
   const r = await installModel(page, path, textures)
+  customDae = r.file
   return text([
     `Загружено: ${r.name}, рост ${r.height.toFixed(2)} м, вершин ${r.vertices}. Поза сохранена.`,
     `Части: ${r.meshes.map((m: { name: string }) => m.name).join(', ')}`,
@@ -514,6 +600,7 @@ server.registerTool('load_reference', {
   const { photos, transferred, joints }: { photos: Photo[]; transferred: boolean; joints?: number[][] } = await page.evaluate(([f, t, y]) => window.__poseform.reference(f, t, y ?? undefined), [files, transfer, yaws ?? null] as const)
   const report = photos.length === 1 && !yaws ? photos[0].message + (photos[0].recognised ? weakJoints(photos[0]) : '') : photos.map(describePhoto).join('\n')
   if (!photos.some(p => p.recognised)) throw new Error(`Поза не перенесена. ${report}`)
+  photoFiles = [path].flat().map(p => absolute(p))
   if (target) await write(target, JSON.stringify(photoPoints(photos, joints), null, 1))
   let face = ''
   if (transferred && fit_face && photos.some(p => p.expression)) {
@@ -685,6 +772,109 @@ server.registerTool('export_sims4', {
     kind === 'package' ? `Заменяет в игре клип ${report.clip}. Положите файл в папку Mods; рядом не должно быть другого мода с тем же клипом.` : `Имя клипа: ${report.clip}.`,
     `Каналов ${report.channels}, длительность ${report.seconds.toFixed(0)} с, отражение: ${reflected ? 'да' : 'нет'}.`,
     `Проверка: суставы в готовом файле расходятся с позой не больше чем на ${report.worst_cm.toFixed(2)} см (${report.worst}).${report.worst_cm > 1 ? ' Это много: возможно, у модели другие пропорции, чем у взрослого Сима.' : ''}`].join('\n'))
+}))
+
+server.registerTool('export_blend', {
+  title: 'Экспорт в Blender',
+  description: 'Пишет текущую позу в .blend на риге Sims 4. Без rig берёт DAE текущей модели: для мужской — Mortimer Goth, для своей — файл load_model. На встроенной женской модели нужен явный rig или сначала load_model. Для .dae нужен Blender 4.x (blender_45 или BLENDER_DAE); готовый .blend открывается и в Blender 5. Нужны Python 3.8+ и этот Blender.',
+  inputSchema: {
+    path: z.string().describe('Куда записать .blend'),
+    rig: z.string().optional().describe('.dae или .blend с ригом Sims 4; иначе DAE текущей модели'),
+    name: z.string().optional().describe('Имя Action; иначе имя файла'),
+    overwrite: z.boolean().default(false),
+  },
+  annotations: { destructiveHint: true, openWorldHint: false },
+}, ({ path, rig, name, overwrite }) => app.run(async page => {
+  const file = await checkTarget(path, '.blend', overwrite)
+  const action = name ?? basename(file, extname(file))
+  if (!NAME_RE.test(action)) throw new Error(`Имя Action станет именем клипа, в нём допустимы только латиница, цифры и _: ${action}`)
+  const source = await currentRig(page, rig)
+  const pose = await page.evaluate(() => window.__poseform.exportJson()) as string
+  const report = await writeBlend(pose, { rig: source, out: file, name: action })
+  lastBlend = file
+  return text([`Сохранено: ${file}`, `Риг: ${source}`, `Action: ${report.action}`, `Костей ${report.bones}`,
+    `Ошибка суставов до ${report.worst_cm.toFixed(2)} см${report.worst_cm > 1 ? ': это много, проверьте, что риг взрослый Sims 4' : ''}`].join('\n'))
+}))
+
+server.registerTool('export_mod', {
+  title: 'Комплект для мода',
+  description: 'Пишет в папку комплект для агента мода: pose.json, pose.clip и pose.clipheader, preview_front.jpg, preview_cas.jpg, pose.blend если есть риг и Blender для DAE, manifest.json. Это не готовый пакет в Mods: .package собирает export_sims4. name клипа по умолчанию pose. template как у export_sims4. Нужен Python 3.8+.',
+  inputSchema: {
+    path: z.string().describe('Папка комплекта'),
+    name: z.string().default('pose').describe('Имя клипа: латиница, цифры и _'),
+    template: z.string().optional().describe('Свой клип-шаблон версии 14, как у export_sims4'),
+    overwrite: z.boolean().default(false),
+  },
+  annotations: { destructiveHint: true, openWorldHint: false },
+}, ({ path, name, template, overwrite }) => app.run(async page => {
+  if (!NAME_RE.test(name)) throw new Error(`Имя клипа: только латиница, цифры и _: ${name}`)
+  const folder = absolute(path)
+  const existing = await stat(folder).catch(() => null)
+  if (existing && !existing.isDirectory()) throw new Error(`Нужна папка, а не файл: ${folder}`)
+  const source = template && absolute(template)
+  if (source && !await stat(source).catch(() => null)) throw new Error(`Нет шаблона: ${source}`)
+  const files = {
+    pose: join(folder, 'pose.json'),
+    clip: join(folder, `${name}.clip`),
+    header: join(folder, `${name}.clipheader`),
+    front: join(folder, 'preview_front.jpg'),
+    cas: join(folder, 'preview_cas.jpg'),
+    blend: join(folder, 'pose.blend'),
+    manifest: join(folder, 'manifest.json'),
+  }
+  if (!overwrite) {
+    for (const file of Object.values(files)) if (await stat(file).catch(() => null)) throw new Error(`Файл уже есть: ${file}. Для замены передайте overwrite: true`)
+  }
+  await mkdir(folder, { recursive: true })
+  const pose = await page.evaluate(() => window.__poseform.exportJson()) as string
+  await write(files.pose, pose)
+  const built = await buildSims4(pose, { kind: 'clip', name, template: source || undefined, sex: 'm', mirror: false })
+  await write(files.clip, built.files['.clip'])
+  await write(files.header, built.files['.clipheader'])
+  const front = await page.evaluate(a => window.__poseform.capture(a), {
+    views: [toView('front')], columns: 1, labels: false, background: '#24262b', mime: 'image/jpeg',
+    width: 768, height: 1024, zoom: 1, grid: false, cas: false,
+  }) as { data: string }
+  const cas = await page.evaluate(a => window.__poseform.capture(a), {
+    views: [toView('front')], columns: 1, labels: false, background: '#24262b', mime: 'image/jpeg',
+    width: 768, height: 1024, zoom: 1, grid: false, cas: true,
+  }) as { data: string }
+  await write(files.front, Buffer.from(front.data, 'base64'))
+  await write(files.cas, Buffer.from(cas.data, 'base64'))
+  const sex = SEX[Number((await getControls(page)).find(c => c.id === 'sex')!.value)]
+  const model = (await page.evaluate(() => window.__poseform.status()) as Status)
+  let blend: { path: string; rig: string; bones: number; worst_cm: number } | { skipped: string } | undefined
+  try {
+    const rig = await currentRig(page)
+    const report = await writeBlend(pose, { rig, out: files.blend, name })
+    lastBlend = files.blend
+    blend = { path: files.blend, rig, bones: report.bones, worst_cm: report.worst_cm }
+  } catch (e) {
+    blend = { skipped: (e as Error).message }
+  }
+  const manifest = {
+    model: { sex, name: model.model ?? null, dae: currentDae(sex) || null },
+    photos: photoFiles,
+    pose: files.pose,
+    clip: files.clip,
+    clipheader: files.header,
+    clip_name: built.report.clip,
+    mirror: false,
+    preview_front: files.front,
+    preview_cas: files.cas,
+    blend: 'path' in (blend ?? {}) ? files.blend : null,
+    blend_report: blend,
+    joint_error_cm: built.report.worst_cm,
+    worst: built.report.worst,
+  }
+  await write(files.manifest, JSON.stringify(manifest, null, 2))
+  const blendLine = blend && 'path' in blend
+    ? `Blend: ${files.blend}, костей ${blend.bones}, ошибка суставов до ${blend.worst_cm.toFixed(2)} см`
+    : `Blend не записан: ${blend && 'skipped' in blend ? blend.skipped : 'нет рига'}`
+  return text([`Комплект: ${folder}`, `Поза: ${files.pose}`, `Клип: ${files.clip}, ${files.header}`,
+    `Превью: ${files.front}, ${files.cas}`, blendLine, `Манифест: ${files.manifest}`,
+    `Проверка клипа: суставы расходятся не больше чем на ${built.report.worst_cm.toFixed(2)} см (${built.report.worst}).`,
+    'Готовый .package собирает export_sims4. В папку Mods файлы сами не попадают.'].join('\n'))
 }))
 
 return server

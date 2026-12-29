@@ -217,7 +217,7 @@ window.__poseform = (() => {
 
   function capture(o) {
     const RADIANS = Math.PI / 180
-    const el = $('scene'), saved = { camera: { ...camera }, bones: state.bones, texture: state.texture, tracked }
+    const el = $('scene'), saved = { camera: { ...camera }, bones: state.bones, texture: state.texture, tracked, mirror: state.mirror }
     const dpr = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio')
     // Lay out at a fixed logical height so framing does not depend on the output size or the window.
     const logicalH = 900, logicalW = logicalH * o.width / o.height
@@ -231,6 +231,7 @@ window.__poseform = (() => {
       Object.defineProperty(window, 'devicePixelRatio', { value: o.height / logicalH, configurable: true })
       if (o.skeleton !== undefined) state.bones = o.skeleton
       if (o.textures !== undefined) state.texture = o.textures
+      if (o.cas) { state.mirror = !state.mirror; render() }
       let zoomBase = 1
       tracked = null
       if (o.focus) {
@@ -249,9 +250,10 @@ window.__poseform = (() => {
         if (o.background) { g.fillStyle = o.background; g.fillRect(x, y, o.width, o.height) }
         for (const id of o.floor ?? o.background ? ['floor', 'scene', 'overlay'] : ['scene', 'overlay']) g.drawImage($(id), x, y, o.width, o.height)
         if (o.labels) {
+          const caption = o.cas ? `${v.label} CAS` : v.label
           g.font = '600 15px sans-serif'; g.fillStyle = '#000a'
-          g.fillRect(x + 8, y + 8, g.measureText(v.label).width + 16, 26)
-          g.fillStyle = '#fff'; g.fillText(v.label, x + 16, y + 26)
+          g.fillRect(x + 8, y + 8, g.measureText(caption).width + 16, 26)
+          g.fillStyle = '#fff'; g.fillText(caption, x + 16, y + 26)
         }
         g.restore()
       })
@@ -259,7 +261,7 @@ window.__poseform = (() => {
       delete el.clientWidth; delete el.clientHeight
       if (dpr) Object.defineProperty(window, 'devicePixelRatio', dpr); else delete window.devicePixelRatio
       Object.assign(camera, saved.camera); state.bones = saved.bones; state.texture = saved.texture; tracked = saved.tracked
-      paint()
+      if (state.mirror !== saved.mirror) { state.mirror = saved.mirror; render() } else paint()
     }
     const shot = { data: out.toDataURL(o.mime, .9).split(',')[1], width: out.width, height: out.height }
     releaseCanvas(out)

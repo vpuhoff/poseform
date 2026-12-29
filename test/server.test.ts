@@ -16,6 +16,18 @@ const ok = async (name: string, args = {}) => { const r = await s.call(name, arg
 const fails = async (name: string, args: object, match: RegExp) => { const r = await s.call(name, args as any); assert.equal(r.error, true, r.text); assert.match(r.text, match) }
 const state = async () => JSON.parse((await ok('get_state')).text.replace('Изменено: ', ''))
 
+test('docs returns the guide without opening the studio', async () => {
+  const guide = (await ok('docs')).text
+  assert.match(guide, /Как работать с Poseform MCP/)
+  assert.match((await ok('docs', { topic: 'agents' })).text, /Как работать с позой/)
+  assert.match((await ok('docs', { topic: 'readme' })).text, /Подключение MCP/)
+  const listed = await s.client.listResources()
+  assert.deepEqual(listed.resources.map(r => r.uri).sort(), ['poseform://docs/agents', 'poseform://docs/guide', 'poseform://docs/readme'])
+  const resource = await s.client.readResource({ uri: 'poseform://docs/guide' })
+  assert.match(String(resource.contents[0] && 'text' in resource.contents[0] ? resource.contents[0].text : ''), /Как работать с Poseform MCP/)
+  assert.match((await ok('status')).text, /ещё не открыта/)
+})
+
 test('a fresh server says that the pose is only the example', async () => {
   assert.match((await ok('status')).text, /ещё не открыта/)
   assert.match((await ok('reset_controls')).text, /только что открыта[^]*Ручных правок не было\. Базовая поза: пример/)
@@ -58,6 +70,11 @@ test('render is repeatable, differs by angle and does not change state', async (
   assert.notEqual(a.image, c.image)
   assert.deepEqual(await state(), {})
   await fails('render', { focus: { region: 'tail' } }, /Нет части тела/)
+  const pose = (await ok('get_pose')).text, cas = await ok('render', { views: ['front'], cas: true })
+  assert.match(cas.text, /CAS/)
+  assert.notEqual(cas.image, a.image)
+  assert.equal((await ok('get_pose')).text, pose)
+  assert.equal((await ok('render', { views: ['front'] })).image, a.image)
 })
 
 test('save, load, export, overwrite protection', async () => {
@@ -90,6 +107,7 @@ test('status names the model and where the pose comes from, also after undo', as
   await ok('get_state', { path: pose }); await ok('load_state', { path: pose })
   const s = (await ok('status')).text
   assert.match(s, /Модель: male \(MortimerGoth\.dae\)/); assert.match(s, /файл status\.json/); assert.match(s, /Ручных правок: 1/)
+  assert.match(s, /Модель DAE: .*MortimerGoth\.dae/)
   await ok('history', { action: 'undo' })
   assert.equal(await base(), first)
   await ok('reset_controls'); await ok('set_controls', { values: { sex: 'female' } })
@@ -222,6 +240,7 @@ test('custom model: textures beside the file, pose kept, export, way back', asyn
   assert.match(r, /рост 1\.80 м, вершин 24\./) // centimetres and Z up in the file
   assert.match(r, /diffuse — Hero_diffuse\.png, normal — Hero_normal\.png/); assert.match(r, /Не найдены текстуры: блики/)
   assert.deepEqual(await state(), { sex: 'custom', elbow_L_bend: 40 })
+  assert.match((await ok('status')).text, new RegExp(`Модель DAE: ${join(folder, 'Hero.dae').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
   const own = await ok('render', { views: ['front'] })
   await ok('export', { format: 'glb', path: glb })
   const data = await readFile(glb), json = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)))
@@ -352,17 +371,27 @@ const blender = process.env.BLENDER || 'blender'
 const hasBlender = await promisify(execFile)(blender, ['--version']).then(() => true, () => false)
 const rig = join(process.cwd(), 'models/MortimerGoth/MortimerGoth.dae')
 const hasRig = await readFile(rig).then(() => true, () => false)
+const daeBlender = await (async () => {
+  for (const name of [process.env.BLENDER_DAE, 'blender_45', process.env.BLENDER, 'blender'].filter(Boolean) as string[]) {
+    const ok = await promisify(execFile)(name, ['-b', '--factory-startup', '--python-expr',
+      "import bpy,sys; sys.exit(0 if 'collada_import' in dir(bpy.ops.wm) else 1)"]).then(() => true, () => false)
+    if (ok) return name
+  }
+  return ''
+})()
 
-test('load_blend restores the bone pose of a Sims 4 rig', { skip: !hasBlender || !hasRig }, async () => {
+test('load_blend restores the bone pose of a Sims 4 rig', { skip: !hasBlender || !hasRig || !daeBlender }, async () => {
   const source = join(dir, 'blend-source.json'), again = join(dir, 'blend-again.json'), file = join(dir, 'pose.blend')
   await ok('reset_controls', { include_general: true })
   await ok('set_controls', { values: { sex: 'male', knee_L_bend: 55, arm_R_lift: -40, mouth__smile: 80, brow_L_lift: 40 } })
   await ok('get_state', { path: source })
-  await promisify(execFile)('python3', ['sims4_export/tools/poseform_to_sims4.py', 'blend', '--rig', rig, '--out', file, '--blender', blender, source])
+  await promisify(execFile)('python3', ['sims4_export/tools/poseform_to_sims4.py', 'blend', '--rig', rig, '--out', file, '--blender', daeBlender, source])
   await ok('reset_controls', { include_general: true })
   await ok('set_controls', { values: { sex: 'female' } })
-  const loaded = (await ok('load_blend', { path: file })).text
+  const loadedShot = await ok('load_blend', { path: file }), loaded = loadedShot.text
   assert.match(loaded, /Из Blender/)
+  assert.ok(loadedShot.image, 'load_blend должен вернуть коллаж')
+  assert.match(loaded, /front, three_quarter_left, model_left, back/)
   assert.match((await ok('status')).text, /Модель: female/) // the blend does not change the model on screen
   await ok('set_controls', { values: { sex: 'male' } })
   await ok('load_blend', { path: file })
@@ -376,12 +405,12 @@ test('load_blend restores the bone pose of a Sims 4 rig', { skip: !hasBlender ||
   await fails('load_blend', { path: file, action: 'нет-такого' }, /нет Action/)
 })
 
-test('flip_pose mirrors a .blend and load_blend restores the original sides', { skip: !hasBlender || !hasRig }, async () => {
+test('flip_pose mirrors a .blend and load_blend restores the original sides', { skip: !hasBlender || !hasRig || !daeBlender }, async () => {
   const source = join(dir, 'flip-source.json'), file = join(dir, 'flip-pose.blend'), flipped = join(dir, 'flip-pose-out.blend')
   await ok('reset_controls', { include_general: true })
   await ok('set_controls', { values: { sex: 'male', knee_L_bend: 55, arm_R_lift: -40 } })
   await ok('get_state', { path: source })
-  await promisify(execFile)('python3', ['sims4_export/tools/poseform_to_sims4.py', 'blend', '--rig', rig, '--out', file, '--blender', blender, source])
+  await promisify(execFile)('python3', ['sims4_export/tools/poseform_to_sims4.py', 'blend', '--rig', rig, '--out', file, '--blender', daeBlender, source])
   await fails('flip_pose', { path: file }, /overwrite|уже есть/)
   const done = (await ok('flip_pose', { path: file, out: flipped })).text
   assert.match(done, /pose_flipped: да/)
@@ -491,4 +520,58 @@ test('set_head aims the head and other_side mirrors the turn', async () => {
   await ok('set_head', { yaw: -12, relative: true })
   assert.ok(Math.abs(headYaw((await ok('get_pose')).text) - (flipped - 12)) <= 3)
   await ok('reset_controls', { include_general: true })
+})
+
+test('export_blend refuses the built-in female model without a rig', async () => {
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'female' } })
+  await fails('export_blend', { path: join(dir, 'female.blend') }, /женской модели/)
+})
+
+test('export_mod writes a kit for the mod agent', async () => {
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'female', knee_R_bend: 40 } })
+  const kit = join(dir, 'mod-kit')
+  const { text } = await ok('export_mod', { path: kit })
+  assert.match(text, /Комплект/)
+  const pose = JSON.parse(await readFile(join(kit, 'pose.json'), 'utf8'))
+  assert.ok(pose.bones.length > 50)
+  const clip = await readFile(join(kit, 'pose.clip'))
+  assert.equal(clip.readUInt32LE(0), 14)
+  await readFile(join(kit, 'pose.clipheader'))
+  await readFile(join(kit, 'preview_front.jpg'))
+  await readFile(join(kit, 'preview_cas.jpg'))
+  const manifest = JSON.parse(await readFile(join(kit, 'manifest.json'), 'utf8'))
+  assert.equal(manifest.clip_name, 'pose')
+  assert.equal(manifest.mirror, false)
+  assert.equal(manifest.model.sex, 'female')
+  await fails('export_mod', { path: kit }, /уже есть/)
+})
+
+test('export_blend writes a DAE rig and load_blend restores the bones', { skip: !hasBlender || !hasRig || !daeBlender }, async () => {
+  const source = join(dir, 'export-blend-source.json'), again = join(dir, 'export-blend-again.json'), file = join(dir, 'exported.blend')
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male', knee_L_bend: 55, arm_R_lift: -40, mouth__smile: 80 } })
+  await ok('get_state', { path: source })
+  const written = (await ok('export_blend', { path: file })).text
+  assert.match(written, /Сохранено/)
+  assert.match(written, /MortimerGoth\.dae/)
+  assert.match((await ok('status')).text, new RegExp(`Blend: ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male' } })
+  const loaded = await ok('load_blend', { path: file })
+  assert.ok(loaded.image)
+  await ok('get_state', { path: again })
+  const want = JSON.parse(await readFile(source, 'utf8')).bones, got = JSON.parse(await readFile(again, 'utf8')).bones
+  want.forEach((w: any, i: number) => assert.ok(Math.abs(w.rotation.reduce((s: number, q: number, k: number) => s + q * got[i].rotation[k], 0)) > .999, w.name))
+})
+
+test('a DAE-capable Blender builds a .blend from Mortimer Goth', { skip: !hasRig || !daeBlender }, async () => {
+  const source = join(dir, 'dae-build.json'), file = join(dir, 'dae-build.blend')
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male', arm_L_lift: 25 } })
+  await ok('get_state', { path: source })
+  await promisify(execFile)('python3', ['sims4_export/tools/poseform_to_sims4.py', 'blend', '--rig', rig, '--out', file, '--blender', daeBlender, source])
+  const bytes = await readFile(file)
+  assert.equal(bytes.toString('latin1', 0, 7), 'BLENDER')
 })

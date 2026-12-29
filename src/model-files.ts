@@ -24,5 +24,6 @@ export async function installModel(page: Page, path: string, textures: Record<st
     if (!mime) throw new Error(`Текстура ${basename(p)}: нужен PNG, JPG или WebP`)
     return [role, { name: basename(p), mime, data: (await readFile(p)).toString('base64') }]
   })))
-  return page.evaluate(([d, n, i, s]) => window.__models.install(d, n, i, s), [dae, basename(file), images, slot] as const)
+  const installed = await page.evaluate(([d, n, i, s]) => window.__models.install(d, n, i, s), [dae, basename(file), images, slot] as const)
+  return { ...installed, file }
 }

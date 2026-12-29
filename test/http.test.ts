@@ -50,5 +50,8 @@ test('streamable http keeps the studio after a client disconnects', async () => 
   assert.match(String((again.content as { text: string }[])[0].text), /Студия ещё не открыта/)
   const tools = await second.listTools()
   assert.ok(tools.tools.some(t => t.name === 'render'))
+  assert.ok(tools.tools.some(t => t.name === 'docs'))
+  const guide = await second.callTool({ name: 'docs', arguments: {} })
+  assert.match(String((guide.content as { text: string }[])[0].text), /Как работать с Poseform MCP/)
   await second.close()
 })
