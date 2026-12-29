@@ -12,9 +12,9 @@ import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, t
 import { flipBlend, readBlend, writeBlend } from './blender.ts'
 import { flipPoseFile } from './flip.ts'
 import { installModel, MIME } from './model-files.ts'
-import { readPackage } from './package.ts'
+import { checkPackage, describeInspect, inspectPackage, readPackage } from './package.ts'
 import { keepExcept, mergeParts, PARTS, type Part, type PoseFile } from './parts.ts'
-import { buildSims4 } from './sims4.ts'
+import { buildPosePlayer, buildSims4 } from './sims4.ts'
 import { describeClashes, describeEffects, describeEvaluation, describeFaceRefined, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type FaceRefined, type RawPhoto, type Refined, type Resolved, type Skeleton } from './report.ts'
 import type { Page } from 'playwright'
 
@@ -23,7 +23,7 @@ const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'bel
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
 const INSTRUCTIONS = `Управление Poseform — 3D-студией поз. Как правильно пользоваться сервером, читайте инструментом docs: без аргументов он отдаёт GUIDE.md. Порядок работы: docs → status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
-После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Свою .dae загружает load_model. Позу на риг Sims 4 в .blend пишет export_blend; обратно load_blend и сразу рендер. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Вид как в CAS — render с cas: true, поза студии не меняется. Голову в градусах ставит set_head. Позу слева направо отражает flip_pose; повторный вызов возвращает исходную. Комплект для мода — export_mod; готовый .package — export_sims4. Для сборки .blend из .dae нужен Blender 4.x (blender_45 или BLENDER_DAE).
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Свою .dae загружает load_model. Позу на риг Sims 4 в .blend пишет export_blend; обратно load_blend и сразу рендер. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Вид как в CAS — render с cas: true, поза студии не меняется. Голову в градусах ставит set_head. Позу слева направо отражает flip_pose; повторный вызов возвращает исходную. Комплект для мода — export_mod; готовый CAS .package — export_sims4; набор Pose Player — export_pose_player. Состав .package смотрит inspect_package, проверку — check_package. Для сборки .blend из .dae нужен Blender 4.x (blender_45 или BLENDER_DAE).
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`
@@ -76,6 +76,7 @@ const DOCS = {
   guide: { file: 'GUIDE.md', uri: 'poseform://docs/guide', title: 'Гайд Poseform MCP', description: 'Как правильно работать с MCP: цикл позы, фото, Blender и мод' },
   agents: { file: 'AGENTS.md', uri: 'poseform://docs/agents', title: 'Правила агента', description: 'Краткие инструкции агенту: подключение, Chromium, порядок инструментов' },
   readme: { file: 'README.md', uri: 'poseform://docs/readme', title: 'Справка Poseform MCP', description: 'Установка, подключение клиентов, все инструменты и ограничения' },
+  sims4: { file: 'SIMS4.md', uri: 'poseform://docs/sims4', title: 'Мод позы Sims 4', description: 'CAS, Pose Player, проверка пакета и ориентация клипа' },
 } as const
 type DocTopic = keyof typeof DOCS
 const DOC_TOPICS = Object.keys(DOCS) as [DocTopic, ...DocTopic[]]
@@ -94,8 +95,8 @@ for (const topic of DOC_TOPICS) {
 
 server.registerTool('docs', {
   title: 'Документация Poseform',
-  description: 'Читает, как правильно пользоваться MCP. Без аргументов отдаёт GUIDE.md. topic: guide — полный гайд, agents — правила агента, readme — установка и все инструменты. Студию не открывает. Вызывайте в начале работы и когда нужен порядок цикла или ограничения инструмента.',
-  inputSchema: { topic: z.enum(DOC_TOPICS).default('guide').describe('guide — как работать, agents — правила агента, readme — полная справка') },
+  description: 'Читает, как правильно пользоваться MCP. Без аргументов отдаёт GUIDE.md. topic: guide — полный гайд, agents — правила агента, readme — установка и все инструменты, sims4 — CAS, Pose Player и проверка пакета. Студию не открывает. Вызывайте в начале работы и когда нужен порядок цикла или ограничения инструмента.',
+  inputSchema: { topic: z.enum(DOC_TOPICS).default('guide').describe('guide — как работать, agents — правила агента, readme — полная справка, sims4 — мод позы Sims 4') },
   annotations: { readOnlyHint: true, openWorldHint: false },
 }, async ({ topic }) => text(await readDoc(topic)))
 
@@ -400,26 +401,56 @@ server.registerTool('load_blend', {
   })
 })
 
-server.registerTool('load_package', {
-  title: 'Поза из Sims 4',
-  description: 'Читает позу рига Sims 4 из .package и ставит её на модель. Берётся клип CLIP с одним кадром на канал. CAS показывает клип зеркально, поэтому по умолчанию поза отражается обратно, как у пакетов из export_sims4. Модель на экране не меняется. Регуляторы после загрузки с нуля. Форма лица CAS_* в клипе остаётся в покое. Нужен Python 3.8+. keep оставляет части текущей позы: body, hands, head, face.',
-  inputSchema: {
-    path: z.string().describe('Файл .package с клипом позы'),
-    clip: z.string().optional().describe('Имя клипа, если в пакете их несколько'),
-    mirror: z.boolean().default(true).describe('Отразить позу обратно. Для пакетов CAS по умолчанию true; для клипа без отражения — false'),
-    keep: keepSchema,
-  },
-  annotations: { destructiveHint: false, openWorldHint: false },
-}, async ({ path, clip, mirror, keep }) => {
+server.registerTool('inspect_package', {
+  title: 'Состав пакета Sims 4',
+  description: 'Показывает, что лежит в .package: CAS-замена клипа черты, набор Pose Player или смесь. Печатает ресурсы, имена клипов, FNV-64, число кадров на канал, snippet, STBL и иконку. Студию не открывает. Нужен Python 3.8+.',
+  inputSchema: { path: z.string().describe('Файл .package') },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+}, async ({ path }) => {
   const file = absolute(path)
   if (extname(file).toLowerCase() !== '.package') throw new Error('Нужен файл .package')
   if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
-  const { pose, report } = await readPackage(file, { clip, mirror })
+  return text(describeInspect(await inspectPackage(file)))
+})
+
+server.registerTool('check_package', {
+  title: 'Проверка пакета Sims 4',
+  description: 'Проверяет .package без запуска игры. CAS: ровно CLIP и CLIP_HEADER, имя, FNV-64, версия 14, один кадр на канал. Pose Player: STBL v5, snippet PosePackInstance, имя клипа, PNG 64×64, запрет клипа черты a_CAS_*. Без kind тип берётся из файла. Студию не открывает. Нужен Python 3.8+.',
+  inputSchema: {
+    path: z.string().describe('Файл .package'),
+    kind: z.enum(['cas', 'pose_player']).optional().describe('cas или pose_player; иначе тип определяется по содержимому'),
+  },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+}, async ({ path, kind }) => {
+  const file = absolute(path)
+  if (extname(file).toLowerCase() !== '.package') throw new Error('Нужен файл .package')
+  if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
+  const report = await checkPackage(file, kind)
+  if (!report.ok) throw new Error(report.errors.join('\n'))
+  return text([`OK ${report.kind}`, describeInspect(report.inspect)].join('\n'))
+})
+
+server.registerTool('load_package', {
+  title: 'Поза из Sims 4',
+  description: 'Читает позу рига Sims 4 из .package и ставит её на модель. Однокадровый клип берётся как есть. Если на канале несколько кадров, нужен tick: остаётся последний ключ с тиком не больше заданного. Тик 0 в исходной анимации черты — A-поза. CAS показывает клип зеркально, поэтому по умолчанию поза отражается обратно, как у пакетов из export_sims4. Для набора Pose Player передайте mirror: false. Модель на экране не меняется. Регуляторы после загрузки с нуля. Форма лица CAS_* в клипе остаётся в покое. Нужен Python 3.8+. keep оставляет части текущей позы: body, hands, head, face.',
+  inputSchema: {
+    path: z.string().describe('Файл .package с клипом позы'),
+    clip: z.string().optional().describe('Имя клипа, если в пакете их несколько'),
+    tick: z.number().int().min(0).optional().describe('Тик удерживаемой позы, если в клипе несколько кадров. Тик 0 — A-поза'),
+    mirror: z.boolean().default(true).describe('Отразить позу обратно. Для пакетов CAS по умолчанию true; для клипа Pose Player и клипа без отражения — false'),
+    keep: keepSchema,
+  },
+  annotations: { destructiveHint: false, openWorldHint: false },
+}, async ({ path, clip, tick, mirror, keep }) => {
+  const file = absolute(path)
+  if (extname(file).toLowerCase() !== '.package') throw new Error('Нужен файл .package')
+  if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
+  const { pose, report } = await readPackage(file, { clip, mirror, tick })
   const parsed = fileSchema.safeParse(pose)
   if (!parsed.success) throw new Error('Пакет вернул позу, которую студия не приняла: ' + z.prettifyError(parsed.error))
   return app.run(async page => {
     const loaded = await applyPoseFile(page, file, parsed.data, true, keep)
-    const from = report ? [`клип ${report.clip}`, `каналов ${report.channels}`, `костей ${report.bones}`, `отражение: ${report.mirror ? 'да' : 'нет'}`].join(', ') : ''
+    const from = report ? [`клип ${report.clip}`, `каналов ${report.channels}`, `костей ${report.bones}`, `отражение: ${report.mirror ? 'да' : 'нет'}`, report.tick != null ? `тик ${report.tick}` : ''].filter(Boolean).join(', ') : ''
     return text(`${loaded}${from ? `\nИз пакета: ${from}.` : ''}`)
   })
 })
@@ -768,10 +799,74 @@ server.registerTool('export_sims4', {
   const reflected = mirror ?? kind === 'package', pose = await page.evaluate(() => window.__poseform.exportJson()) as string
   const { files, report } = await buildSims4(pose, { kind, name, template: source || undefined, sex, mirror: reflected })
   for (const [e, file] of Object.entries(targets)) await write(file, files[e])
+  if (kind === 'package') {
+    const checked = await checkPackage(targets['.package'], 'cas')
+    if (!checked.ok) throw new Error(checked.errors.join('\n'))
+  }
   return text([`Сохранено: ${Object.values(targets).join(', ')}`,
     kind === 'package' ? `Заменяет в игре клип ${report.clip}. Положите файл в папку Mods; рядом не должно быть другого мода с тем же клипом.` : `Имя клипа: ${report.clip}.`,
     `Каналов ${report.channels}, длительность ${report.seconds.toFixed(0)} с, отражение: ${reflected ? 'да' : 'нет'}.`,
     `Проверка: суставы в готовом файле расходятся с позой не больше чем на ${report.worst_cm.toFixed(2)} см (${report.worst}).${report.worst_cm > 1 ? ' Это много: возможно, у модели другие пропорции, чем у взрослого Сима.' : ''}`].join('\n'))
+}))
+
+const PLAYER_NAME = /^[A-Za-z0-9_:]+$/
+async function posePlayerIcon(page: Page, icon?: string) {
+  if (icon) {
+    const file = absolute(icon)
+    if (extname(file).toLowerCase() !== '.png') throw new Error('Иконка должна быть PNG 64×64')
+    if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
+    const data = await readFile(file)
+    if (data.length < 24 || data.subarray(1, 4).toString('ascii') !== 'PNG') throw new Error('Иконка должна быть PNG 64×64')
+    if (data.readUInt32BE(16) !== 64 || data.readUInt32BE(20) !== 64) throw new Error(`Иконка ${data.readUInt32BE(16)}×${data.readUInt32BE(20)}, нужна 64×64`)
+    return data
+  }
+  await checkRegion(page, 'head')
+  const shot = await page.evaluate(a => window.__poseform.capture(a), {
+    views: [toView('front')], columns: 1, labels: false, background: '#24262b', mime: 'image/png',
+    width: 64, height: 64, zoom: 1, grid: false, cas: true, focus: { region: 'head', side: 'both' },
+  }) as { data: string }
+  return Buffer.from(shot.data, 'base64')
+}
+
+server.registerTool('export_pose_player', {
+  title: 'Набор Pose Player',
+  description: 'Собирает из текущей позы .package для Pose Player: клип без зеркала CAS, новое имя, snippet, STBL и иконка PNG 64×64. CAS-пакет этим инструментом не пишется: его собирает export_sims4. Имя клипа черты в набор класть нельзя. Без icon студия снимает портрет как в CAS. sample задаёт длительность клипа. После сборки пакет проверяется, суставы сверяются с позой. Нужен Python 3.8+. В папку Mods файл сам не попадает.',
+  inputSchema: {
+    path: z.string().describe('.package набора Pose Player'),
+    pack_name: z.string().describe('Имя набора, например автор:PosePack_имя'),
+    pose_name: z.string().describe('Имя клипа позы, например автор:имя_позы'),
+    display: z.string().describe('Название набора в списке'),
+    description: z.string().describe('Описание набора'),
+    pose_display: z.string().describe('Название позы'),
+    pose_description: z.string().describe('Описание позы'),
+    author: z.string().describe('Автор'),
+    icon: z.string().optional().describe('PNG 64×64; иначе портрет текущей позы как в CAS'),
+    sample: z.string().optional().describe('Образец Pose Player: из него берётся длительность клипа'),
+    template: z.string().optional().describe('Свой клип-шаблон версии 14, как у export_sims4'),
+    overwrite: z.boolean().default(false),
+  },
+  annotations: { destructiveHint: true, openWorldHint: false },
+}, ({ path, pack_name, pose_name, display, description, pose_display, pose_description, author, icon, sample, template, overwrite }) => app.run(async page => {
+  const file = await checkTarget(path, '.package', overwrite)
+  if (!PLAYER_NAME.test(pack_name) || !PLAYER_NAME.test(pose_name)) throw new Error('Имя набора и клипа: латиница, цифры, _ и :')
+  if (/^a_cas_/i.test(pose_name)) throw new Error('Имя клипа набора не должно быть клипом черты CAS')
+  const source = template && absolute(template)
+  if (source && !await stat(source).catch(() => null)) throw new Error(`Нет шаблона: ${source}`)
+  const samplePath = sample && absolute(sample)
+  if (samplePath && !await stat(samplePath).catch(() => null)) throw new Error(`Нет образца: ${samplePath}`)
+  const pose = await page.evaluate(() => window.__poseform.exportJson()) as string
+  const built = await buildPosePlayer(pose, await posePlayerIcon(page, icon), {
+    pack: pack_name, pose: pose_name, display, description, poseDisplay: pose_display, poseDescription: pose_description,
+    author, template: source || undefined, sample: samplePath || undefined,
+  })
+  await write(file, built.file)
+  const checked = await checkPackage(file, 'pose_player')
+  if (!checked.ok) throw new Error(checked.errors.join('\n'))
+  return text([`Сохранено: ${file}`,
+    `Набор ${built.player.pack}, клип ${built.player.pose}, instance ${built.player.instance}.`,
+    `Длительность ${built.player.duration.toFixed(4)} с, строк ${built.player.strings}, локалей ${built.player.locales}.`,
+    `Проверка: суставы расходятся не больше чем на ${built.report.worst_cm.toFixed(2)} см (${built.report.worst}).${built.report.worst_cm > 1 ? ' Это много: возможно, у модели другие пропорции, чем у взрослого Сима.' : ''}`,
+    'Нужен Pose Player Эндрю. Положите файл в Mods. Книга CAS в режиме жизни сама не появится.'].join('\n'))
 }))
 
 server.registerTool('export_blend', {

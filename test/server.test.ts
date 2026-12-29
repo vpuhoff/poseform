@@ -21,8 +21,9 @@ test('docs returns the guide without opening the studio', async () => {
   assert.match(guide, /Как работать с Poseform MCP/)
   assert.match((await ok('docs', { topic: 'agents' })).text, /Как работать с позой/)
   assert.match((await ok('docs', { topic: 'readme' })).text, /Подключение MCP/)
+  assert.match((await ok('docs', { topic: 'sims4' })).text, /Pose Player/)
   const listed = await s.client.listResources()
-  assert.deepEqual(listed.resources.map(r => r.uri).sort(), ['poseform://docs/agents', 'poseform://docs/guide', 'poseform://docs/readme'])
+  assert.deepEqual(listed.resources.map(r => r.uri).sort(), ['poseform://docs/agents', 'poseform://docs/guide', 'poseform://docs/readme', 'poseform://docs/sims4'])
   const resource = await s.client.readResource({ uri: 'poseform://docs/guide' })
   assert.match(String(resource.contents[0] && 'text' in resource.contents[0] ? resource.contents[0].text : ''), /Как работать с Poseform MCP/)
   assert.match((await ok('status')).text, /ещё не открыта/)
@@ -365,6 +366,87 @@ test('load_package restores the pose exported to Sims 4', async () => {
     assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < .003, name)
   }
   await fails('load_package', { path: file, clip: 'нет-такого' }, /нет клипа/)
+})
+
+test('inspect_package and check_package describe a CAS package from export_sims4', async () => {
+  const file = join(dir, 'inspect-cas.package')
+  await ok('export_sims4', { path: file })
+  const seen = (await ok('inspect_package', { path: file })).text
+  assert.match(seen, /Тип: cas/)
+  assert.match(seen, /a_CAS_trait_romantic_m_cockHeadAndSway_x/)
+  assert.match(seen, /совпадает/)
+  assert.match((await ok('check_package', { path: file })).text, /OK cas/)
+  await fails('inspect_package', { path: join(dir, 'pose.json') }, /\.package/)
+  await fails('check_package', { path: join(dir, 'missing.package') }, /Нет файла/)
+})
+
+test('export_pose_player writes a pack that check_package and load_package accept', async () => {
+  const file = join(dir, 'player.package'), again = join(dir, 'player-again.json'), source = join(dir, 'player-source.json')
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male', knee_L_bend: 40, arm_R_lift: -25 } })
+  await ok('get_state', { path: source })
+  const written = (await ok('export_pose_player', {
+    path: file, pack_name: 'poseform:PosePack_test', pose_name: 'poseform:test_pose',
+    display: 'Test pack', description: 'Test pack description', pose_display: 'Test pose',
+    pose_description: 'Test pose description', author: 'poseform',
+  })).text
+  assert.match(written, /poseform:PosePack_test/)
+  assert.match((await ok('inspect_package', { path: file })).text, /Тип: pose_player/)
+  assert.match((await ok('check_package', { path: file })).text, /OK pose_player/)
+  await fails('export_pose_player', {
+    path: file, pack_name: 'poseform:PosePack_test', pose_name: 'poseform:test_pose',
+    display: 'Test pack', description: 'Test pack description', pose_display: 'Test pose',
+    pose_description: 'Test pose description', author: 'poseform',
+  }, /уже есть/)
+  await fails('export_pose_player', {
+    path: join(dir, 'cas-name.package'), pack_name: 'poseform:PosePack_test', pose_name: 'a_CAS_trait_romantic_m_cockHeadAndSway_x',
+    display: 'Test pack', description: 'Test pack description', pose_display: 'Test pose',
+    pose_description: 'Test pose description', author: 'poseform',
+  }, /клипом черты CAS/)
+  await ok('reset_controls', { include_general: true })
+  await ok('load_package', { path: file, mirror: false })
+  await ok('get_state', { path: again })
+  const want = JSON.parse(await readFile(source, 'utf8')).bones, got = JSON.parse(await readFile(again, 'utf8')).bones
+  for (const name of ['Pelvis', 'Head', 'L_Hand', 'R_Foot']) {
+    const w = want.find((b: any) => b.name === name), g = got.find((b: any) => b.name === name)
+    assert.ok(Math.abs(w.rotation.reduce((s: number, q: number, k: number) => s + q * g.rotation[k], 0)) > .999, name)
+  }
+})
+
+test('load_package asks for tick when the clip has several frames', async () => {
+  const source = join(dir, 'tick-source.package'), multi = join(dir, 'tick-multi.package')
+  await ok('export_sims4', { path: source })
+  await promisify(execFile)(process.env.PYTHON || 'python3', ['-c', `
+import struct, sys
+sys.path[:0] = ["src", "sims4_export/tools"]
+import dbpf, clip_tick
+src, dst = sys.argv[1], sys.argv[2]
+out = []
+for r in dbpf.list_resources(src):
+    data = r.data()
+    if r.type == 0x6B20C4F3:
+        start, codec = clip_tick.codec_span(data)
+        channels, palette, table = struct.unpack_from("<III", codec, 24)
+        data_start = min(struct.unpack_from("<I", codec, table + i * 20)[0] for i in range(channels))
+        head, body = bytearray(codec[:data_start]), bytearray()
+        for i in range(channels):
+            entry = table + i * 20
+            off, = struct.unpack_from("<I", codec, entry)
+            frames, kind = struct.unpack_from("<HB", codec, entry + 16)
+            size = clip_tick.FRAME_SIZE[kind]
+            key = codec[off:off + size]
+            struct.pack_into("<I", head, entry, data_start + len(body))
+            struct.pack_into("<H", head, entry + 16, 2)
+            body += key + struct.pack("<H", 10) + key[2:]
+        packed = bytes(head + body)
+        data = data[:start - 4] + struct.pack("<I", len(packed)) + packed
+    out.append((r.type, r.group, r.instance, data))
+dbpf.write_package(dst, out)
+`, source, multi], { cwd: process.cwd() })
+  assert.match((await ok('inspect_package', { path: multi })).text, /кадры 2/)
+  await fails('load_package', { path: multi }, /tick/)
+  const loaded = (await ok('load_package', { path: multi, tick: 10 })).text
+  assert.match(loaded, /тик 10/)
 })
 
 const blender = process.env.BLENDER || 'blender'

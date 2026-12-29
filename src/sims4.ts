@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 
 const run = promisify(execFile), here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 const TOOL = here('../sims4_export/tools/poseform_to_sims4.py'), CHECK = here('./sims4-check.py')
+const PLAYER = here('./pose_player.py')
 const TEMPLATE = here('../sims4_export/data/templates/a_CAS_trait_romantic_m_cockHeadAndSway_x.clip')
 
 async function python(args: string[]) {
@@ -44,5 +45,39 @@ export async function buildSims4(pose: string, o: { kind: 'package' | 'clip'; na
     const report: Built = JSON.parse(await python([CHECK, Object.values(made)[0], source, o.mirror ? '1' : '0']))
     const files = Object.fromEntries(await Promise.all(Object.entries(made).map(async ([ext, file]) => [ext, await readFile(file)] as const)))
     return { files, report, template: basename(o.template ?? TEMPLATE) }
+  } finally { await rm(dir, { recursive: true, force: true }) }
+}
+
+export interface PosePlayerBuilt {
+  pack: string
+  pose: string
+  instance: string
+  duration: number
+  locales: number
+  strings: number
+}
+
+/** Unmirrored clip of the current pose, then a Pose Player package around it. */
+export async function buildPosePlayer(pose: string, icon: Buffer, o: {
+  pack: string; pose: string; display: string; description: string
+  poseDisplay: string; poseDescription: string; author: string
+  template?: string; sample?: string
+}) {
+  const built = await buildSims4(pose, { kind: 'clip', name: 'poseplayer', template: o.template, sex: 'm', mirror: false })
+  const dir = await mkdtemp(join(tmpdir(), 'poseform-player-'))
+  try {
+    const clip = join(dir, 'poseplayer.clip'), header = join(dir, 'poseplayer.clipheader')
+    const iconPath = join(dir, 'icon.png'), out = join(dir, 'pack.package'), source = join(dir, 'pose.json')
+    await writeFile(clip, built.files['.clip'])
+    await writeFile(header, built.files['.clipheader'])
+    await writeFile(iconPath, icon)
+    await writeFile(source, pose)
+    const args = [PLAYER, '--clip', clip, '--header', header, '--icon', iconPath, '--out', out,
+      '--pack-name', o.pack, '--pose-name', o.pose, '--display', o.display, '--description', o.description,
+      '--pose-display', o.poseDisplay, '--pose-description', o.poseDescription, '--author', o.author]
+    if (o.sample) args.push('--sample', o.sample)
+    const player: PosePlayerBuilt = JSON.parse(await python(args))
+    const report: Built = JSON.parse(await python([CHECK, out, source, '0']))
+    return { file: await readFile(out), report, player }
   } finally { await rm(dir, { recursive: true, force: true }) }
 }

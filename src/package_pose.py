@@ -1,9 +1,10 @@
 """Читает позу рига Sims 4 из .package и пишет JSON в формате Poseform.
 
 Скрипты sims4_export только читаются: пакет разбирает dbpf, клип — s4clip.
+Многокадровый клип сначала сводится к одному ключу через clip_tick.
 
 Запуск:
-  python3 package_pose.py file.package --out pose.json [--clip имя] [--no-mirror]
+  python3 package_pose.py file.package --out pose.json [--clip имя] [--tick n] [--no-mirror]
 """
 import json
 import os
@@ -12,8 +13,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXPORT = os.path.join(HERE, "..", "sims4_export", "tools")
 sys.path.insert(0, EXPORT)
+sys.path.insert(0, HERE)
 import dbpf  # noqa: E402
 import s4clip  # noqa: E402
+import clip_tick  # noqa: E402
 
 CLIP = 0x6B20C4F3
 RIG = os.path.join(HERE, "..", "sims4_export", "data", "rig_rest_adult.json")
@@ -90,7 +93,7 @@ def delta_rotation(posed, rest):
     return s4clip.m_to_q(dm)
 
 
-def pick_clip(path, clip_name):
+def pick_clip(path, clip_name, tick):
     try:
         resources = dbpf.list_resources(path)
     except Exception as exc:
@@ -99,27 +102,37 @@ def pick_clip(path, clip_name):
     for r in resources:
         if r.type != CLIP:
             continue
-        data = r.data()
         try:
-            info = s4clip.read_clip(data)
+            data = r.data()
+            name = clip_tick.clip_name(data)
         except Exception as exc:
             fail("клип в пакете не читается: %s" % exc)
-        clips.append((info["clip_name"], data, info))
+        clips.append((name, data))
     if not clips:
         fail("в пакете нет клипа CLIP")
     names = [c[0] for c in clips]
+    chosen = None
     if clip_name:
-        for name, data, info in clips:
+        for name, data in clips:
             if name == clip_name:
-                return data, info, names
-        fail("нет клипа '%s'. Есть: %s" % (clip_name, ", ".join(names)))
-    if len(clips) > 1:
+                chosen = data
+                break
+        if chosen is None:
+            fail("нет клипа '%s'. Есть: %s" % (clip_name, ", ".join(names)))
+    elif len(clips) > 1:
         fail("в пакете несколько клипов, укажите clip: %s" % ", ".join(names))
-    return clips[0][1], clips[0][2], names
+    else:
+        chosen = clips[0][1]
+    try:
+        held = clip_tick.hold_clip(chosen, tick)
+        info = s4clip.read_clip(held)
+    except Exception as exc:
+        fail("клип в пакете не читается: %s" % exc)
+    return held, info, names
 
 
-def extract(path, clip_name, mirror):
-    clip, info, names = pick_clip(path, clip_name)
+def extract(path, clip_name, mirror, tick=None):
+    clip, info, names = pick_clip(path, clip_name, tick)
     data, _, world = clip_worlds(clip)
     rig = s4clip.load_rig(RIG)
     posed = cas_worlds(rig, world, mirror)
@@ -162,6 +175,7 @@ def extract(path, clip_name, mirror):
             "bones": len(bones),
             "mirror": mirror,
             "clips": names,
+            "tick": tick,
         },
     }
 
@@ -172,10 +186,11 @@ def main(argv):
     p.add_argument("path")
     p.add_argument("--out", required=True)
     p.add_argument("--clip")
+    p.add_argument("--tick", type=int)
     p.add_argument("--no-mirror", action="store_true")
     args = p.parse_args(argv)
     try:
-        data = extract(args.path, args.clip, not args.no_mirror)
+        data = extract(args.path, args.clip, not args.no_mirror, args.tick)
     except SystemExit:
         raise
     except Exception as exc:
