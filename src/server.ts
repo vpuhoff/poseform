@@ -8,7 +8,8 @@ import { z } from 'zod'
 import { PoseformApp } from './app.ts'
 import { DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, listenHttp } from './http.ts'
 import { changed, describe, GROUPS, groupOf, resolve, SEX, show, type Control, type Value } from './controls.ts'
-import { readBlend } from './blender.ts'
+import { flipBlend, readBlend } from './blender.ts'
+import { flipPoseFile } from './flip.ts'
 import { installModel, MIME } from './model-files.ts'
 import { readPackage } from './package.ts'
 import { keepExcept, mergeParts, PARTS, type Part, type PoseFile } from './parts.ts'
@@ -21,7 +22,7 @@ const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'bel
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
 const INSTRUCTIONS = `Управление Poseform — 3D-студией поз. Порядок работы: status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
-После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Позу с рига Sims 4 в .blend загружает load_blend, из .package — load_package. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Голову в градусах ставит set_head. Готовую позу в игру Sims 4 переносит export_sims4.
+После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Позу с рига Sims 4 в .blend загружает load_blend, из .package — load_package. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Голову в градусах ставит set_head. Позу слева направо отражает flip_pose; повторный вызов возвращает исходную. Готовую позу в игру Sims 4 переносит export_sims4.
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`
@@ -263,8 +264,9 @@ async function readPosePath(path: string) {
     const { pose, report } = await readBlend(file)
     const parsed = fileSchema.safeParse(pose)
     if (!parsed.success) throw new Error('Blender вернул позу, которую студия не приняла: ' + z.prettifyError(parsed.error))
-    const note = report ? `\nИз Blender: арматура ${report.armature}, ${report.action ? `Action ${report.action}` : 'текущая поза'}, кадр ${report.frame}, костей ${report.bones}.` : ''
-    return { file, data: parsed.data, keepSex: true, note }
+    const restored = report?.pose_flipped ? fileSchema.parse(flipPoseFile(parsed.data as PoseFile)) : parsed.data
+    const note = report ? `\nИз Blender: арматура ${report.armature}, ${report.action ? `Action ${report.action}` : 'текущая поза'}, кадр ${report.frame}, костей ${report.bones}.${report.pose_flipped ? ' В файле pose_flipped: поза была показана как в CAS и отражена обратно.' : ''}` : ''
+    return { file, data: restored, keepSex: true, note }
   }
   if (ext === '.package') {
     const { pose, report } = await readPackage(file)
@@ -289,28 +291,32 @@ server.registerTool('load_state', {
 
 server.registerTool('load_blend', {
   title: 'Поза из Blender',
-  description: 'Читает позу рига Sims 4 из .blend и ставит её на модель. Берутся повороты костей b__Имя__ и сдвиги бровей и рта: текущий кадр, либо action и frame. Модель на экране не меняется. Регуляторы после загрузки с нуля: правки уже в костях. Нужен Blender 2.93+ (путь в BLENDER, если его нет в PATH). keep оставляет части текущей позы: например head и face, чтобы взять из файла только тело.',
+  description: 'Читает позу рига Sims 4 из .blend и ставит её на модель. Берутся повороты костей b__Имя__ и сдвиги бровей и рта: текущий кадр, либо action и frame. Если в сцене pose_flipped, поза показана как в CAS и отражается обратно. Модель на экране не меняется. Регуляторы после загрузки с нуля: правки уже в костях. Нужен Blender 2.93+ (путь в BLENDER, если его нет в PATH). keep оставляет части текущей позы: например head и face, чтобы взять из файла только тело.',
   inputSchema: {
     path: z.string().describe('Файл .blend с арматурой рига Sims 4'),
     action: z.string().optional().describe('Имя Action; иначе текущий Action арматуры или единственный в файле'),
     frame: z.number().int().optional().describe('Кадр; иначе кадр, сохранённый в файле'),
     armature: z.string().optional().describe('Имя объекта арматуры, если их несколько'),
+    mirror: z.boolean().optional().describe('Отразить позу. Если в файле pose_flipped, по умолчанию true: поза возвращается к исходным сторонам. false — взять как в файле'),
     keep: keepSchema,
   },
   annotations: { destructiveHint: false, openWorldHint: false },
-}, async ({ path, action, frame, armature, keep }) => {
+}, async ({ path, action, frame, armature, mirror, keep }) => {
   const file = absolute(path)
   if (extname(file).toLowerCase() !== '.blend') throw new Error('Нужен файл .blend')
   if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
   const { pose, report } = await readBlend(file, { action, frame, armature })
   const parsed = fileSchema.safeParse(pose)
   if (!parsed.success) throw new Error('Blender вернул позу, которую студия не приняла: ' + z.prettifyError(parsed.error))
+  const restore = mirror ?? !!report?.pose_flipped
+  const data = restore ? fileSchema.parse(flipPoseFile(parsed.data as PoseFile)) : parsed.data
   return app.run(async page => {
-    const loaded = await applyPoseFile(page, file, parsed.data, true, keep)
-    const from = report ? [`арматура ${report.armature}`, report.action ? `Action ${report.action}` : 'текущая поза', `кадр ${report.frame}`, `костей ${report.bones}`].join(', ') : ''
+    const loaded = await applyPoseFile(page, file, data, true, keep)
+    const from = report ? [`арматура ${report.armature}`, report.action ? `Action ${report.action}` : 'текущая поза', `кадр ${report.frame}`, `костей ${report.bones}`, restore ? 'отражение: да' : 'отражение: нет'].join(', ') : ''
+    const flipped = report?.pose_flipped ? '\nВ файле pose_flipped: в Blender поза показана как в CAS.' : ''
     const warn = report && report.axes_fit_error_cm > 2 ? `\nРиг заметно отличается от взрослого Sims 4 (${report.axes_fit_error_cm} см).` : ''
     const more = report && report.actions.length > 1 ? `\nВ файле Action: ${report.actions.join(', ')}.` : ''
-    return text(`${loaded}${from ? `\nИз Blender: ${from}.` : ''}${warn}${more}`)
+    return text(`${loaded}${from ? `\nИз Blender: ${from}.` : ''}${flipped}${warn}${more}`)
   })
 })
 
@@ -336,6 +342,44 @@ server.registerTool('load_package', {
     const from = report ? [`клип ${report.clip}`, `каналов ${report.channels}`, `костей ${report.bones}`, `отражение: ${report.mirror ? 'да' : 'нет'}`].join(', ') : ''
     return text(`${loaded}${from ? `\nИз пакета: ${from}.` : ''}`)
   })
+})
+
+server.registerTool('flip_pose', {
+  title: 'Отразить позу',
+  description: 'Отражает позу слева направо: левая и правая стороны меняются местами. Повторный вызов возвращает исходную позу. Без path отражается текущая поза в студии, одним шагом истории; правки после этого уже в костях, регуляторы с нуля. С path отражается файл .blend: ключи анимации снимаются, в сцене ставится или снимается метка pose_flipped. Пока pose_flipped истинна, поза в Blender показана как в CAS. Нужен Blender 2.93+.',
+  inputSchema: {
+    path: z.string().optional().describe('Файл .blend. Без него отражается текущая поза студии'),
+    out: z.string().optional().describe('Куда сохранить отражённый .blend; иначе перезаписывается path'),
+    overwrite: z.boolean().default(false).describe('Разрешить перезапись существующего файла'),
+    armature: z.string().optional().describe('Имя объекта арматуры, если их несколько'),
+  },
+  annotations: { destructiveHint: false, openWorldHint: false },
+}, async ({ path, out, overwrite, armature }) => {
+  if (!path) {
+    if (out) throw new Error('out задаётся вместе с path к .blend')
+    if (armature) throw new Error('armature задаётся вместе с path к .blend')
+    return app.run(async page => {
+      const current = await baked(page)
+      if (!current.bones.length) throw new Error('В текущей позе нет костей для отражения')
+      const flipped = fileSchema.parse(flipPoseFile(current))
+      const controls = await getControls(page)
+      const defaults: Record<string, number | boolean> = await page.evaluate(() => window.__poseform.defaults())
+      const sex = controls.find(c => c.id === 'sex')!
+      const next = { ...defaults, sex: sex.value, texture: controls.find(c => c.id === 'texture')!.value, bones: controls.find(c => c.id === 'bones')!.value, body: 100, hands: 100, face: 100, mirror: false }
+      if (flipped.pose) flipped.pose.source = { file: 'flip_pose' }
+      await page.evaluate(([s, p, b, sex]) => window.__poseform.load(s, p, b, sex), [next, flipped.pose, flipped.bones, sex.value] as const)
+      return text(`Поза отражена слева направо. Повторный flip_pose вернёт исходную. Регуляторы начинаются с нуля: отражение уже в костях.`)
+    })
+  }
+  const file = absolute(path)
+  if (extname(file).toLowerCase() !== '.blend') throw new Error('Нужен файл .blend')
+  if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
+  let target = file
+  if (out) target = await checkTarget(out, '.blend', overwrite)
+  else if (!overwrite) throw new Error(`Файл уже есть: ${file}. Для замены передайте overwrite: true или укажите out`)
+  const { report } = await flipBlend(file, { out: out ? target : undefined, armature })
+  const hands = report?.L_Hand && report.R_Hand ? ` Кисти: L ${report.L_Hand.join(', ')}, R ${report.R_Hand.join(', ')}.` : ''
+  return text(`Отражено: ${report?.saved ?? target}. pose_flipped: ${report?.pose_flipped ? 'да, поза показана как в CAS' : 'нет, исходные стороны'}.${hands}`)
 })
 
 server.registerTool('apply_parts', {

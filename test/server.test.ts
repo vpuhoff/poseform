@@ -311,6 +311,12 @@ test('load_blend rejects a missing file and a path that is not .blend', async ()
   await fails('load_blend', { path: join(dir, 'missing.blend') }, /Нет файла/)
 })
 
+test('flip_pose rejects a missing file, a path that is not .blend and out without path', async () => {
+  await fails('flip_pose', { path: join(dir, 'pose.json') }, /\.blend/)
+  await fails('flip_pose', { path: join(dir, 'missing.blend') }, /Нет файла/)
+  await fails('flip_pose', { out: join(dir, 'flipped.blend') }, /вместе с path/)
+})
+
 test('load_package rejects a missing file and a path that is not .package', async () => {
   await fails('load_package', { path: join(dir, 'pose.json') }, /\.package/)
   await fails('load_package', { path: join(dir, 'missing.package') }, /Нет файла/)
@@ -370,6 +376,29 @@ test('load_blend restores the bone pose of a Sims 4 rig', { skip: !hasBlender ||
   await fails('load_blend', { path: file, action: 'нет-такого' }, /нет Action/)
 })
 
+test('flip_pose mirrors a .blend and load_blend restores the original sides', { skip: !hasBlender || !hasRig }, async () => {
+  const source = join(dir, 'flip-source.json'), file = join(dir, 'flip-pose.blend'), flipped = join(dir, 'flip-pose-out.blend')
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male', knee_L_bend: 55, arm_R_lift: -40 } })
+  await ok('get_state', { path: source })
+  await promisify(execFile)('python3', ['sims4_export/tools/poseform_to_sims4.py', 'blend', '--rig', rig, '--out', file, '--blender', blender, source])
+  await fails('flip_pose', { path: file }, /overwrite|уже есть/)
+  const done = (await ok('flip_pose', { path: file, out: flipped })).text
+  assert.match(done, /pose_flipped: да/)
+  await ok('load_blend', { path: file })
+  const original = (await ok('get_pose')).text
+  await ok('load_blend', { path: flipped })
+  const restored = (await ok('get_pose')).text
+  assert.deepEqual(joint(restored, 'L_Hand'), joint(original, 'L_Hand'))
+  await ok('load_blend', { path: flipped, mirror: false })
+  const asCas = (await ok('get_pose')).text
+  const left = joint(original, 'L_Hand'), right = joint(asCas, 'R_Hand')
+  assert.ok(Math.abs(right[0] + left[0]) <= 2 && Math.abs(right[1] - left[1]) <= 2, `${right} vs ${left}`)
+  await ok('flip_pose', { path: flipped, overwrite: true })
+  await ok('load_blend', { path: flipped })
+  assert.deepEqual(joint((await ok('get_pose')).text, 'L_Hand'), joint(original, 'L_Hand'))
+})
+
 const boneDot = (a: number[], b: number[]) => Math.abs(a.reduce((s, q, k) => s + q * b[k], 0))
 const headYaw = (text: string) => Number(text.match(/Head \(голова\):[^\n]*азимут (-?\d+)/)![1])
 
@@ -416,6 +445,32 @@ test('keep and apply_parts take body from one pose and head with face from anoth
   assert.ok(boneDot(wantFace.find((b: any) => b.name === 'Head').rotation, applied.find((b: any) => b.name === 'Head').rotation) > .999)
   assert.ok(boneDot(wantBody.find((b: any) => b.name === 'R_Calf').rotation, applied.find((b: any) => b.name === 'R_Calf').rotation) > .999)
   await fails('apply_parts', { path: face, parts: [] }, /parts/)
+  await ok('reset_controls', { include_general: true })
+})
+
+const joint = (text: string, bone: string) => text.match(new RegExp(`^${bone} .*?\\((-?\\d+), (-?\\d+), (-?\\d+)\\)`, 'm'))!.slice(1).map(Number)
+
+test('flip_pose mirrors the current pose and a second call restores it', async () => {
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male', body: 0, hands: 0, face: 0 } })
+  await ok('set_controls', { values: { arm_L_lift: -35, knee_R_bend: 70, head__y: 18 } })
+  const before = (await ok('get_pose')).text
+  const left = joint(before, 'L_Hand'), right = joint(before, 'R_Hand')
+  assert.match((await ok('flip_pose')).text, /отражена слева направо/)
+  const flipped = (await ok('get_pose')).text
+  const left2 = joint(flipped, 'L_Hand'), right2 = joint(flipped, 'R_Hand')
+  assert.ok(Math.abs(left2[0] + right[0]) <= 2 && Math.abs(left2[1] - right[1]) <= 2 && Math.abs(left2[2] - right[2]) <= 2, `${left2} vs ${right}`)
+  assert.ok(Math.abs(right2[0] + left[0]) <= 2 && Math.abs(right2[1] - left[1]) <= 2 && Math.abs(right2[2] - left[2]) <= 2, `${right2} vs ${left}`)
+  assert.ok(Math.abs(headYaw(flipped) + headYaw(before)) <= 3, `${headYaw(before)} → ${headYaw(flipped)}`)
+  await ok('history', { action: 'undo' })
+  const undone = (await ok('get_pose')).text
+  assert.deepEqual(joint(undone, 'L_Hand'), left)
+  await ok('flip_pose')
+  await ok('flip_pose')
+  const again = (await ok('get_pose')).text
+  const left3 = joint(again, 'L_Hand'), right3 = joint(again, 'R_Hand')
+  assert.ok(Math.hypot(left3[0] - left[0], left3[1] - left[1], left3[2] - left[2]) <= 2, `${left} → ${left3}`)
+  assert.ok(Math.hypot(right3[0] - right[0], right3[1] - right[1], right3[2] - right[2]) <= 2, `${right} → ${right3}`)
   await ok('reset_controls', { include_general: true })
 })
 

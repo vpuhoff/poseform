@@ -210,6 +210,7 @@ def extract(arm, action, frame):
             "axes_fit_error_cm": round(axis_err / scale * 100, 3),
             "scale": round(scale, 5),
             "actions": [a.name for a in bpy.data.actions],
+            "pose_flipped": bool(bpy.context.scene.get("pose_flipped")),
         },
     }
 
