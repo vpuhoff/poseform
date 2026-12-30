@@ -81,23 +81,58 @@ export function describeClashes(list: Clash[]) {
 }
 
 export interface PoseIssue {
-  bone: string; kind: string; side: string; axis: 'flex' | 'side' | 'twist'; value: number; least: number; most: number; over: number; broken: boolean
-  weight: string; fix: { id: string; value: number } | null
+  bone: string; kind: string; side: string; axis: string; value: number; least: number; most: number; over: number; broken: boolean
+  weight: string; fix: { id: string; value: number } | null; face?: boolean; unit?: '°' | 'мм'
 }
-export interface PoseCheck { found: PoseIssue[]; checked: number }
-const PARTS_RU: Record<string, string> = { Spine0: 'поясница', Spine1: 'спина', Spine2: 'грудь', Neck: 'шея', Head: 'голова', UpperArm: 'плечо', Forearm: 'локоть', Hand: 'запястье', Thigh: 'бедро', Calf: 'колено', Foot: 'лодыжка',
+export interface PoseCheck { found: PoseIssue[]; checked: number; part?: 'all' | 'body' | 'face'; faceChecked?: number; view?: { yaw: number; pitch: number }; scattered?: boolean }
+const PARTS_RU: Record<string, string> = { Spine0: 'поясница', Spine1: 'спина', Spine2: 'грудь', Neck: 'шея', Head: 'голова', Gaze: 'голова вместе с шеей', UpperArm: 'плечо', Forearm: 'локоть', Hand: 'запястье', Thigh: 'бедро', Calf: 'колено', Foot: 'лодыжка',
   Finger0: 'основание пальца', Finger1: 'средний сустав пальца', Finger2: 'кончик пальца' }
 const HINGES = ['Forearm', 'Calf', 'Finger1', 'Finger2']
-export function describePoseCheck({ found, checked }: PoseCheck) {
-  if (!found.length) return `Сломанных и перекрученных суставов нет, проверено ${checked}. Углы в пределах нормы, но на естественность всей позы это не указывает.`
+const FACE_RU: Record<string, string> = { Jaw: 'челюсть', Eye: 'глаз', Eyes: 'оба глаза', UpLid: 'верхнее веко', LoLid: 'нижнее веко', Lids: 'оба века', Brow: 'бровь',
+  InBrow: 'внутренний край брови', MidBrow: 'середина брови', OutBrow: 'внешний край брови', Cheek: 'щека', Squint: 'скула под глазом', NoseTip: 'кончик носа', Nostril: 'ноздря',
+  Mouth: 'уголок рта', UpLip: 'верхняя губа', LoLip: 'нижняя губа', SideUpLip: 'бок верхней губы', SideLoLip: 'бок нижней губы', Lips: 'губы',
+  UpperMouthArea: 'верхняя часть рта', LowerMouthArea: 'нижняя часть рта', Other: 'кость формы лица' }
+function faceMove({ kind, side, axis, value, least }: PoseIssue) {
+  const up = value > 0, two = (a: string, b: string) => up ? a : b
+  switch (axis) {
+    case 'open': return two('открыта', 'вдавлена вверх')
+    case 'yaw': return `${kind === 'Jaw' ? 'повёрнута' : 'взгляд'} к ${two('левому', 'правому')} боку модели`
+    case 'pitch': return `взгляд ${two('вверх', 'вниз')}`
+    case 'roll': return 'завал вбок'
+    case 'close': return two('закрыто сверх предела', 'раскрыто слишком широко')
+    case 'apart': return value < least ? 'глаза сведены к носу' : 'глаза расходятся в стороны'
+    case 'split': return 'глаза смотрят на разную высоту'
+    case 'kink': return `излом брови, середина ${two('выше', 'ниже')} краёв`
+    case 'gap': return two('губы разведены без челюсти', 'губы вдавлены друг в друга')
+    case 'skew': return 'нижняя губа сдвинута вбок от верхней'
+    case 'shift': return 'сдвиг с места'
+    case 'turn': return kind.endsWith('Lid') ? 'поворот мимо оси века' : 'поворот'
+    case 'x': return `сдвиг ${side ? two('наружу', 'к середине лица') : `к ${two('левому', 'правому')} боку модели`}`
+    case 'y': return `сдвиг ${two('вверх', 'вниз')}`
+    default: return `сдвиг ${two('вперёд', 'назад')}`
+  }
+}
+function faceLine(f: PoseIssue, scattered = false) {
+  const u = f.unit === '°' ? '°' : ' мм'
+  const advice = scattered ? '' : f.fix ? `Вернёт в норму ${f.fix.id}: ${f.fix.value}` : f.weight ? `Одним регулятором не исправить; ближе к спокойному лицу — уменьшить ${f.weight}`
+    : 'Регулятором не исправить: искажение записано в костях файла. Возьмите лицо из другого файла через apply_parts с parts: ["face"] или поправьте кость в исходнике'
+  return `${f.bone} (${FACE_RU[f.kind]}): ${faceMove(f)} ${Math.round(f.value)}${u}, норма ${f.least}..${f.most}${u}.${advice && ' ' + advice}`
+}
+export function describePoseCheck({ found, checked, part = 'all', faceChecked, view, scattered }: PoseCheck) {
+  const faceCount = faceChecked === undefined ? '' : ` и ${faceChecked} костей лица`
+  if (!found.length) return part === 'face' ? `Искажений лица нет, проверено ${faceChecked} костей лица, шея и голова. Мимика в пределах нормы, но на сходство с фото это не указывает.`
+    : `Сломанных и перекрученных суставов нет, проверено ${checked}${faceCount}. Углы в пределах нормы, но на естественность всей позы это не указывает.`
   const what = ({ kind, axis, value, least }: PoseIssue) => axis === 'twist' ? 'скрутка вокруг кости' : axis === 'side' ? (HINGES.includes(kind) ? 'сгиб вбок' : 'отклонение вбок')
     : value < least && HINGES.includes(kind) ? 'выгнут в обратную сторону' : 'сгиб'
-  const line = (f: PoseIssue) => `${f.bone} (${PARTS_RU[f.kind]}): ${what(f)} ${Math.round(f.value)}°, норма ${f.least}..${f.most}°. ${f.fix ? `Вернёт в норму ${f.fix.id}: ${f.fix.value}` : `Одним регулятором не исправить; ближе к исходной позе — уменьшить ${f.weight}`}`
+  const line = (f: PoseIssue) => f.face ? faceLine(f, scattered) : `${f.bone} (${PARTS_RU[f.kind]}): ${what(f)} ${Math.round(f.value)}°, норма ${f.least}..${f.most}°. ${f.fix ? `Вернёт в норму ${f.fix.id}: ${f.fix.value}` : `Одним регулятором не исправить; ближе к исходной позе — уменьшить ${f.weight}`}`
   const broken = found.filter(f => f.broken), odd = found.filter(f => !f.broken), lines: string[] = []
   if (broken.length) lines.push(`Сломано (${broken.length}):`, ...broken.map(line))
   if (odd.length) lines.push(`На границе нормы (${odd.length}), проверьте рендером:`, ...odd.map(line))
   if (found.some(f => f.kind === 'Calf' && f.axis === 'side')) lines.push('Колено сгибается только вперёд-назад. Если нога развёрнута наружу, поворачивать нужно бедро (thigh_*_twist), а не гнуть колено вбок.')
-  return [...lines, `Проверено суставов: ${checked}. Подсказки считаны по одной: после правки проверьте снова.`].join('\n')
+  if (found.some(f => f.kind === 'Gaze')) lines.push('Наклон или поворот поделён между шеей и головой, и вместе он слишком велик. На портретах распознавание иногда ошибается с положением корпуса: проверьте тело целиком.')
+  if (scattered) lines.push('Много костей лица сдвинуто сразу: обычно так бывает, когда лицо в файле записано от другой головы или другого рига. Сбросить сдвиги — face: 0; взять другое лицо — apply_parts с parts: ["face"].')
+  if (view && found.some(f => f.face)) lines.push(`Лицо анфас: render с focus { region: "head" } и views [{ yaw: ${view.yaw}, pitch: ${view.pitch} }].`)
+  return [...lines, `Проверено суставов: ${checked}${faceChecked === undefined ? '' : `, костей лица: ${faceChecked}`}. Подсказки считаны по одной: после правки проверьте снова.`].join('\n')
 }
 
 export interface Resolved { before: Clash[]; after: Clash[]; arms: { side: string; turned: number[]; changed: Record<string, number> }[] }

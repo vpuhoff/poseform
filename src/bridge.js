@@ -130,30 +130,67 @@ window.__poseform = (() => {
   }
 
   // pose.bones holds finished absolute rotations from a file; they replace what the solver derived from the photo points.
+  // pose.offsets holds the shifts of face bones that belong to that base, in the same unmirrored frame and before
+  // `face` scales them. The controls are applied on top, so saving and loading again gives the same face.
   const solverAdjust = localAdjust
-  const swapped = name => state.mirror ? name.replace(/(^|_)([LR])_/, (_, a, s) => a + (s === 'L' ? 'R_' : 'L_')) : name
+  const twin = name => name.replace(/(^|_)([LR])_/, (_, a, s) => a + (s === 'L' ? 'R_' : 'L_'))
+  const swapped = name => state.mirror ? twin(name) : name
+  const flipX = v => [-v[0], v[1], v[2]]
   // Brows, mouth corners and the other face bones that Poseform places by shifting, not by turning.
   const shifted = /^(Jaw|LoLip|UpLip|[LR]_(Mouth|Cheek|Squint|InBrow|MidBrow|OutBrow|UpLip|LoLip))/
+  // Bones of the face shape that the controls shift too. Files from other programs keep their own shape there.
+  const shaped = /^CAS_(NoseTip|[LR]_Nostril|UpperMouthArea|LowerMouthArea)$/
+  const shiftable = name => shifted.test(name) || shaped.test(name)
   const inverse = q => [-q[0], -q[1], -q[2], q[3]]
-  /** Extra offset of a bone from the place its posed parent would put it, in the parent's rest axes. */
-  function boneShifts(rot, moves) {
-    const at = Object.fromEntries((pose.shifts ?? []).map(b => [b.name, b]))
-    const amount = state.face / 100
-    if (!amount) return
-    for (const b of rig) {
-      if (!shifted.test(b.name)) continue
-      const par = rig[b.parent], src = at[swapped(b.name)], parentSrc = par && at[swapped(par.name)]
-      if (!src?.position || !parentSrc?.position || !par) continue
-      const parentQ = rot[par.name] || I
-      const local = rotate(inverse(parentQ), sub(src.position, parentSrc.position))
-      const rest = sub(b.rest, par.rest) // rest of the model on screen
-      let extra = sub(local, rest)
-      if (state.mirror) extra = [-extra[0], extra[1], extra[2]]
-      // The file positions already hold the finished face. Photo expression wrote its own shifts into moves.
-      if (Math.hypot(...extra) < .001) delete moves[b.name]
-      else moves[b.name] = mul(extra, amount)
-    }
+  const ZERO = [0, 0, 0]
+  let finished = {} // the shifts of the last solve(), controls included
+
+  /** Shifts that the controls alone give in this state. */
+  function manualShifts(s) {
+    const saved = { ...state }, moves = {}
+    try { Object.assign(state, s); solverAdjust({}, moves) } finally { Object.assign(state, saved) }
+    return moves
   }
+
+  /** Finished shifts of a file, in the frame of the model on screen. */
+  function fileShifts(bones, own) {
+    const at = Object.fromEntries(bones.map(b => [b.name, b])), out = {}
+    for (const b of rig) {
+      const par = rig[b.parent], src = at[b.name], parentSrc = par && at[par.name]
+      if (!src || !par || !(own ? shiftable(b.name) : shifted.test(b.name))) continue
+      if (src.offset) { out[b.name] = src.offset; continue }
+      if (!src.position || !parentSrc?.position) continue
+      const local = rotate(inverse(unit(parentSrc.rotation)), sub(src.position, parentSrc.position))
+      out[b.name] = sub(local, sub(b.rest, par.rest))
+    }
+    return out
+  }
+
+  /** The base shifts behind the finished ones of a file saved in state s. */
+  function baseShifts(bones, s, { own = false, controls = true } = {}) {
+    const amount = s.face / 100, manual = controls ? manualShifts(s) : {}, out = {}
+    if (!amount) return out
+    for (const [name, shift] of Object.entries(fileShifts(bones, own))) {
+      const base = sub(shift, manual[name] ?? ZERO)
+      if (Math.hypot(...base) < (own ? 1e-6 : .001)) continue
+      out[s.mirror ? twin(name) : name] = mul(s.mirror ? flipX(base) : base, 1 / amount)
+    }
+    return out
+  }
+
+  /** Shifts as files saved before pose.offsets had them in pose.shifts. */
+  function legacyShifts(nextPose, shifts) {
+    const at = Object.fromEntries(shifts.map(b => [b.name, b])), out = {}
+    for (const b of rig) {
+      const par = rig[b.parent], src = at[b.name], parentSrc = par && at[par.name]
+      if (!shifted.test(b.name) || !src?.position || !parentSrc?.position) continue
+      const local = rotate(inverse(nextPose.bones[par.name] || I), sub(src.position, parentSrc.position))
+      const extra = sub(local, sub(b.rest, par.rest))
+      if (Math.hypot(...extra) >= .001) out[b.name] = extra
+    }
+    return out
+  }
+
   localAdjust = function (rot, moves) {
     aimFeet(rot)
     if (pose?.bones) for (const b of rig) {
@@ -163,8 +200,17 @@ window.__poseform = (() => {
       const finger = digits.some(d => b.name.slice(2).startsWith(d))
       rot[b.name] = blend(I, state.mirror ? [q[0], -q[1], -q[2], q[3]] : q, (finger ? state.hands : state.body) / 100)
     }
-    if (pose?.bones && pose.shifts) boneShifts(rot, moves)
+    if (pose?.bones && pose.offsets) {
+      const amount = state.face / 100
+      for (const b of rig) {
+        if (!shiftable(b.name)) continue
+        const v = pose.offsets[swapped(b.name)]
+        if (v && amount) moves[b.name] = mul(state.mirror ? flipX(v) : v, amount)
+        else delete moves[b.name]
+      }
+    }
     solverAdjust(rot, moves)
+    finished = moves
   }
 
   /**
@@ -173,8 +219,13 @@ window.__poseform = (() => {
    */
   function load(nextState, nextPose, bones, sex) {
     const before = snapshot(), known = bones.filter(b => B[b.name])
-    const placed = known.filter(b => b.position)
-    const withBones = pose => placed.length ? { ...pose, bones: pose.bones ?? Object.fromEntries(known.map(b => [b.name, unit(b.rotation)])), shifts: placed } : pose
+    const placed = known.filter(b => b.position), own = known.some(b => b.offset)
+    const rotations = () => Object.fromEntries(known.map(b => [b.name, unit(b.rotation)]))
+    // Shifts in a file without offsets are measured against the rest of the model on screen.
+    const measured = job => {
+      try { Object.assign(state, nextState); if (prepared !== state.sex) geometry(); return job() }
+      finally { Object.assign(state, before.state); pose = before.pose }
+    }
     if (known.length && !nextPose?.bones) {
       let worst = 0
       try {
@@ -185,11 +236,22 @@ window.__poseform = (() => {
       } finally { Object.assign(state, before.state); pose = before.pose }
       if (worst > 15) {
         // The rotations already include the corrections and mirroring, so those start from zero.
-        apply({ ...nextState, ...offsetDefaults, body: 100, hands: 100, mirror: false }, withBones({ ...nextPose, bones: Object.fromEntries(known.map(b => [b.name, unit(b.rotation)])) }))
+        const next = { ...nextState, ...offsetDefaults, body: 100, hands: 100, mirror: false }
+        const offsets = placed.length ? measured(() => baseShifts(known, next, { own, controls: false })) : null
+        apply(next, offsets ? { ...nextPose, bones: rotations(), offsets } : nextPose)
         return Math.round(worst)
       }
     }
-    apply(nextState, nextPose?.bones ? withBones(nextPose) : nextPose)
+    if (nextPose?.bones) {
+      const { shifts, offsets, ...rest } = nextPose
+      let base = offsets
+      if (!base && shifts?.length) base = measured(() => legacyShifts(nextPose, shifts))
+      // The positions of a saved file already hold what its controls do: take that out, the controls add it again.
+      else if (!base && (placed.length || own)) base = measured(() => baseShifts(known, nextState, { own }))
+      apply(nextState, base ? { ...rest, offsets: base } : rest)
+      return 0
+    }
+    apply(nextState, nextPose)
     return 0
   }
 
@@ -283,8 +345,10 @@ window.__poseform = (() => {
     return base64(blob)
   }
 
-  const exportJson = () => JSON.stringify({ state, pose, axes: 'Y up, Z forward',
-    bones: rig.map(b => ({ name: b.name, parent: b.parent, position: sub(b.pos, [0, ground, 0]), rotation: b.q })) }, null, 2)
+  // offset is the finished shift of a face bone; it does not depend on the proportions of the model.
+  const exportJson = () => { solve(); return JSON.stringify({ state, pose, axes: 'Y up, Z forward',
+    bones: rig.map(b => ({ name: b.name, parent: b.parent, position: sub(b.pos, [0, ground, 0]), rotation: b.q,
+      ...(shiftable(b.name) && { offset: finished[b.name] ?? ZERO }) })) }, null, 2) }
 
   /**
    * Looks again at a square part of the photo, enlarged: the detectors miss faces and hands that are small

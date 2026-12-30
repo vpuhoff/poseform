@@ -22,7 +22,7 @@ import type { Page } from 'playwright'
 const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'belly', 'chest', 'opposite_chest', 'thigh', 'neck_back', 'head_back', 'cheek', 'chin', 'forehead'] as const
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
 const INSTRUCTIONS = `Управление Poseform — 3D-студией поз. Как правильно пользоваться сервером, читайте инструментом docs: без аргументов он отдаёт GUIDE.md. Порядок работы: docs → status → list_controls → set_controls → render → правки.
-Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Касается ли стопа пола — check_contact, без рендера. Сломанные и перекрученные суставы ищет check_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
+Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Касается ли стопа пола — check_contact, без рендера. Сломанные и перекрученные суставы и искажения лица ищет check_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
 После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Если поза в студии другая, похожий ракурс текущей модели ищет match_view. Свою .dae загружает load_model. Позу на риг Sims 4 в .blend пишет export_blend; обратно load_blend и сразу рендер. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Вид как в CAS — render с cas: true, поза студии не меняется. Голову в градусах ставит set_head. Позу слева направо отражает flip_pose; повторный вызов возвращает исходную. Комплект для мода — export_mod; готовый CAS .package — export_sims4; набор Pose Player — export_pose_player. Состав .package смотрит inspect_package, проверку — check_package. Для сборки .blend из .dae нужен Blender 4.x (blender_45 или BLENDER_DAE).
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
@@ -283,20 +283,20 @@ server.registerTool('get_state', {
 
 const point = z.array(z.number()).min(2).max(3).nullable()
 const quaternion = z.array(z.number()).length(4).refine(q => Math.hypot(...q) > 1e-6, 'нулевой поворот')
+const vector = z.array(z.number()).length(3)
+const boneSchema = z.object({ name: z.string(), rotation: quaternion, position: vector.optional(), rest: vector.optional(), offset: vector.optional() })
 const poseSchema = z.object({
   points: z.record(z.string(), point).optional(), world: z.array(point).optional(),
   left: z.array(point).optional(), right: z.array(point).optional(), left2: z.array(point).optional(), right2: z.array(point).optional(),
   expr: z.record(z.string(), z.number()).optional(), head: z.array(z.number()).length(3).optional(),
   aspect: z.number().positive().optional(), sample: z.boolean().optional(),
   bones: z.record(z.string(), quaternion).optional(),
+  offsets: z.record(z.string(), vector).optional(),
+  shifts: z.array(z.object({ name: z.string(), position: vector.optional() })).optional().catch(undefined), // older files
   source: z.object({ file: z.string().optional(), photos: z.array(z.object({ name: z.string(), yaw: z.number().optional(), pitch: z.number().optional() })).optional() }).optional().catch(undefined),
 }).nullable()
 const fileSchema = z.object({ state: z.record(z.string(), z.union([z.number(), z.boolean()])), pose: poseSchema,
-  bones: z.array(z.object({
-    name: z.string(), rotation: quaternion,
-    position: z.array(z.number()).length(3).optional(),
-    rest: z.array(z.number()).length(3).optional(),
-  })).default([]) })
+  bones: z.array(boneSchema).default([]) })
 
 const keepSchema = z.array(z.enum(PARTS)).min(1).optional()
   .describe('Части текущей позы, которые не брать из файла: body, hands, head, face')
@@ -717,10 +717,11 @@ server.registerTool('check_intersections', {
 }, () => app.run(async page => text(describeClashes(await page.evaluate(() => window.__poseform.intersections()) as Clash[]))))
 
 server.registerTool('check_pose', {
-  title: 'Сломанные и перекрученные суставы',
-  description: 'Сравнивает сгиб, отклонение вбок и скрутку каждого сустава с пределами человеческого тела: колено или локоть согнуты вбок или назад, кисть или фаланга провёрнута вокруг кости. Называет кость, угол, норму и регулятор, который вернёт сустав в норму. Проверяет корпус, руки, ноги и пальцы, кроме большого; лицо не проверяет. Рендер не нужен, поза не меняется. Вызывайте после переноса с фото, загрузки позы и крупных правок.',
+  title: 'Сломанные суставы и искажения лица',
+  description: 'Сравнивает сгиб, отклонение вбок и скрутку каждого сустава с пределами человеческого тела: колено или локоть согнуты вбок или назад, кисть или фаланга провёрнута вокруг кости. На лице ищет вывернутую челюсть, разъехавшиеся глаза, перекрученные веки, излом бровей и слишком сильные сдвиги губ, щёк и носа. Называет кость, угол или сдвиг, норму и регулятор, который вернёт в норму. Проверяет корпус, руки, ноги, пальцы (кроме большого) и лицо. Рендер не нужен, поза не меняется. Вызывайте после переноса с фото, загрузки позы и крупных правок.',
+  inputSchema: { part: z.enum(['all', 'body', 'face']).default('all').describe('Что проверять: всё, только тело или только лицо вместе с шеей и головой') },
   annotations: { readOnlyHint: true, openWorldHint: false },
-}, () => app.run(async page => text(describePoseCheck(await page.evaluate(() => window.__poseform.checkPose()) as PoseCheck))))
+}, ({ part }) => app.run(async page => text(describePoseCheck(await page.evaluate(p => window.__poseform.checkPose(false, p), part) as PoseCheck))))
 
 server.registerTool('place_hand', {
   title: 'Поставить кисть',

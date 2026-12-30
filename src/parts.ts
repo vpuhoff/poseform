@@ -8,6 +8,7 @@ export type Bone = {
   rotation: number[]
   position?: number[]
   rest?: number[]
+  offset?: number[]
 }
 
 export type PoseFile = {
@@ -44,7 +45,7 @@ export function mergeParts(incoming: PoseFile, kept: PoseFile, keep: Part[]): Po
   const faceFrom = keepSet.has('face') ? kept : incoming
   const bones = incoming.bones.map(bone => {
     const src = keepSet.has(partOf(incoming.bones, bone.name)) ? keptBy.get(bone.name) ?? bone : bone
-    return { ...bone, rotation: src.rotation, position: src.position ?? bone.position, rest: src.rest ?? bone.rest }
+    return { ...bone, rotation: src.rotation, position: src.position ?? bone.position, rest: src.rest ?? bone.rest, offset: src.offset ?? bone.offset }
   })
   // Face shifts are measured from Head: its place comes from the same source as the face.
   const head = bones.find(b => b.name === 'Head'), faceHead = faceFrom.bones.find(b => b.name === 'Head')

@@ -17,6 +17,9 @@ Object.assign(window.__poseform, (() => {
     Spine2: { flex: [-35, 50], side: [-35, 35], twist: [-40, 40] },
     Neck: { flex: [-45, 50], side: [-40, 40], twist: [-60, 60] },
     Head: { flex: [-45, 50], side: [-40, 40], twist: [-60, 60] },
+    // Neck and head together: a turn split between them can stay inside both limits and still be too far.
+    // In a deep crouch the head is thrown far back to look ahead.
+    Gaze: { flex: [-75, 70], side: [-50, 50], twist: [-85, 85] },
     UpperArm: { twist: [-110, 110] },
     Forearm: { flex: [-10, 150], side: [-30, 30], twist: [-90, 90] },
     Hand: { flex: [-80, 85], side: [-45, 45], twist: [-65, 65] },
@@ -34,6 +37,7 @@ Object.assign(window.__poseform, (() => {
       ['Spine0', 'ROOT_bind', rest('Spine0', 'Spine1'), Z], ['Spine1', 'Spine0', rest('Spine1', 'Spine2'), Z], ['Spine2', 'Spine1', rest('Spine2', 'Neck'), Z],
       ['Neck', 'Spine2', rest('Neck', 'Head'), Z], ['Head', 'Neck', Y, Z],
     ].map(([bone, parent, along, bend]) => ({ bone, parent, along, bend, kind: bone, side: '' }))
+    list.push({ bone: 'Head', parent: 'Spine2', along: Y, bend: Z, kind: 'Gaze', side: '' })
     for (const side of ['L', 'R']) {
       const own = n => side + '_' + n, palm = palmOf(side)
       for (const [name, parent, end, bend] of [['UpperArm', own('Clavicle'), 'Forearm', Z], ['Forearm', own('UpperArm'), 'Hand', Z], ['Hand', own('Forearm'), 'Mid0', palm],
@@ -61,7 +65,7 @@ Object.assign(window.__poseform, (() => {
     }
   }
 
-  const SPINE = { Spine0: 'lower_', Spine1: 'middle_', Spine2: 'chest_', Neck: 'neck_', Head: 'head_' }
+  const SPINE = { Spine0: 'lower_', Spine1: 'middle_', Spine2: 'chest_', Neck: 'neck_', Head: 'head_', Gaze: 'head_' }
   const LIMB = {
     UpperArm: ['arm', { twist: 'roll' }], Forearm: ['elbow', { flex: 'bend', side: 'swing', twist: 'twist' }], Hand: ['palm', { flex: 'bend', side: 'side', twist: 'twist' }],
     Thigh: ['thigh', { flex: 'lift', side: 'side', twist: 'twist' }], Calf: ['knee', { flex: 'bend', side: 'side', twist: 'twist' }], Foot: ['foot', { flex: 'flex', side: 'turn', twist: 'tilt' }],
@@ -90,23 +94,28 @@ Object.assign(window.__poseform, (() => {
     } finally { state[id] = start }
   }
 
-  /** What is wrong with the pose on screen, the worst first. all: also the angles of every joint. */
-  function checkPose(all = false) {
-    const wholeModel = model, list = joints(), found = [], angles = []
+  /** What is wrong with the pose on screen, the worst first. all: also the angles of every joint. part: all, body or face. */
+  function checkPose(all = false, part = 'all') {
+    // For the face alone only the neck and the head are checked of the body.
+    const wholeModel = model, list = joints().filter(j => part !== 'face' || ['Neck', 'Head', 'Gaze'].includes(j.kind)), found = [], angles = []
+    let face = null
     try {
       model = [] // only the bones matter here, and without the mesh solve() is much faster
       solve()
       for (const joint of list) {
         const { bone, kind, side } = joint, now = measure(joint)
-        if (all) angles.push({ bone, kind, side, ...now })
+        if (all && kind !== 'Gaze') angles.push({ bone, kind, side, ...now })
         for (const [axis, [least, most]] of Object.entries(LIMITS[kind])) {
           const value = now[axis], over = Math.max(least - value, value - most)
-          if (over > 0) found.push({ joint, bone, kind, side, axis, value, least, most, over, broken: over > SLACK })
+          if (kind === 'Gaze' && found.some(f => f.axis === axis && (f.kind === 'Neck' || f.kind === 'Head'))) continue
+          if (over > 0) found.push({ joint, bone, kind, side, axis, value, least, most, over, rank: over / SLACK, broken: over > SLACK })
         }
       }
       for (const issue of found) { issue.weight = controlsOf(issue).weight; issue.fix = remedy(issue.joint, issue); delete issue.joint }
+      if (part !== 'body') { face = __faceAnatomy.check(all); found.push(...face.found) }
     } finally { model = wholeModel; drawData = solve() }
-    return { found: found.sort((a, b) => b.over - a.over), checked: list.length, ...(all && { angles }) }
+    return { found: found.sort((a, b) => b.rank - a.rank), checked: list.filter(j => j.kind !== 'Gaze').length, part,
+      ...(face && { faceChecked: face.checked, view: face.view, scattered: face.scattered }), ...(all && { angles, faceAngles: face?.angles ?? [] }) }
   }
 
   return { checkPose }

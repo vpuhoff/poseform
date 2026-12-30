@@ -201,6 +201,68 @@ test('check_pose finds broken and twisted joints and changes nothing', async () 
   await ok('reset_controls', { include_general: true })
 })
 
+test('check_pose finds distortions of the face', async () => {
+  await ok('reset_controls', { include_general: true })
+  const clean = { body: 0, hands: 0, face: 0 }, face = async () => (await ok('check_pose', { part: 'face' })).text
+  await ok('set_controls', { values: clean })
+  // Strong but possible expressions are fine.
+  for (const values of [{ jaw__open: 100, mouth__smile: 100 }, { eye_both_close: 100, eye_both_squint: 100 }, { look__horizontal: 44, brow_both_lift: 100, brow_both_knit: 100 },
+    { mouth__upper: 60, mouth__lower: 60, mouth__width: 60, brow_both_inner: -60, brow_both_outer: 40 }]) {
+    await ok('set_controls', { values })
+    assert.match(await face(), /^Искажений лица нет/, JSON.stringify(values))
+    await ok('reset_controls')
+  }
+  const cases: [Record<string, number>, RegExp][] = [
+    [{ jaw__open: -50 }, /^Сломано \(1\):\nJaw \(челюсть\): вдавлена вверх -13°/],
+    [{ look__horizontal: 44, eye_L_horizontal: 30, eye_R_horizontal: -30 }, /L_Eye \(глаз\): взгляд к левому боку модели 74°/],
+    [{ eye_both_horizontal: 15 }, /глаза расходятся в стороны 30°/], [{ eye_R_vertical: 30 }, /глаза смотрят на разную высоту/],
+    [{ eye_R_close: 100, eye_R_upper: 24 }, /R_UpLid \(верхнее веко\): закрыто сверх предела/],
+    [{ brow_L_inner: 100, brow_L_middle: -100, brow_L_outer: 100 }, /L_MidBrow \(бровь\): излом брови/],
+    [{ mouth__upper: 100, mouth__lower: 100 }, /^На границе нормы \(1\)[^]*губы разведены без челюсти 15 мм/],
+    [{ mouth__upper: -100, mouth__lower: -100 }, /губы вдавлены друг в друга/],
+    [{ mouth__width: 100, corner_R_width: 100 }, /R_Mouth \(уголок рта\): сдвиг наружу 19 мм/],
+    [{ neck__y: 55, head__y: 50 }, /Head \(голова вместе с шеей\): скрутка вокруг кости 105°/],
+  ]
+  for (const [values, expected] of cases) {
+    await ok('set_controls', { values })
+    const before = await state(), text = await face()
+    assert.match(text, expected); assert.deepEqual(await state(), before)
+    const [, fix, to] = text.match(/Вернёт в норму (\w+): (-?\d+)/)!
+    assert.ok(fix in values || fix.replace(/_[LR]_/, '_both_') in values, text)
+    await ok('set_controls', { values: { [fix]: Number(to) } })
+    assert.match(await face(), /^Искажений лица нет/, text)
+    await ok('reset_controls')
+  }
+  // The parts can be checked apart; the camera for the face follows the head.
+  await ok('set_controls', { values: { knee_L_bend: -40, jaw__open: -50, root__y: -130 } })
+  assert.match((await ok('check_pose')).text, /^Сломано \(2\)/)
+  assert.doesNotMatch((await ok('check_pose', { part: 'body' })).text, /Jaw/)
+  const only = await face()
+  assert.doesNotMatch(only, /Calf/); assert.match(only, /yaw: -130, pitch: 0/)
+  await ok('reset_controls')
+
+  // Distortions written in the bones of a file.
+  const path = join(dir, 'face-bones.json')
+  await ok('get_state', { path })
+  const file = JSON.parse(await readFile(path, 'utf8')), bone = (n: string) => file.bones.find((b: any) => b.name === n)
+  const load = async () => {
+    file.pose = { bones: Object.fromEntries(file.bones.map((b: any) => [b.name, b.rotation])) }
+    await writeFile(path, JSON.stringify(file)); await ok('load_state', { path })
+    return face()
+  }
+  file.state.face = file.state.body = 100
+  const half = 20 * Math.PI / 360
+  bone('L_UpLid').rotation = [0, Math.sin(half), 0, Math.cos(half)]
+  bone('R_Cheek').offset[0] -= .03
+  const text = await load()
+  assert.match(text, /L_UpLid \(верхнее веко\): поворот мимо оси века 20°.*apply_parts/)
+  assert.match(text, /R_Cheek \(щека\): сдвиг наружу 30 мм.*уменьшить face/)
+  for (const n of ['L_Cheek', 'L_Squint', 'R_Squint', 'UpLip', 'LoLip', 'L_Mouth']) bone(n).offset[0] += .05
+  assert.match(await load(), /Много костей лица сдвинуто сразу/)
+  await ok('history', { action: 'undo' }); await ok('history', { action: 'undo' })
+  await ok('reset_controls', { include_general: true })
+})
+
 test('check_intersections sees a hand inside the body', async () => {
   await ok('reset_controls', { include_general: true }); await ok('set_controls', { values: { body: 0, hands: 0, face: 0 } })
   assert.equal((await ok('check_intersections')).text, 'Пересечений нет.')
@@ -379,6 +441,55 @@ test('load_state trusts the bones of a file whose own points give another pose',
     want.forEach((w: any, i: number) => assert.ok(Math.abs(w.rotation.reduce((s: number, q: number, k: number) => s + q * got[i].rotation[k], 0)) > .9999, w.name))
     await ok('load_state', { path: target }) // a re-saved file keeps the pose
   }
+})
+
+test('saving and loading a pose again and again changes nothing', async () => {
+  const path = join(dir, 'roundtrip.json'), before = join(dir, 'before-roundtrip.json')
+  await ok('get_state', { path: before })
+  const save = async () => { await ok('get_state', { path, overwrite: true }); return JSON.parse(await readFile(path, 'utf8')) }
+  const same = (want: any, got: any, label: string) => {
+    assert.deepEqual(got.state, want.state, label)
+    want.bones.forEach((w: any, i: number) => {
+      const g = got.bones[i], moved = Math.hypot(...w.position.map((v: number, k: number) => v - g.position[k]))
+      assert.ok(moved < 1e-6, `${label}: ${w.name} moved ${moved * 1000} mm`)
+      assert.ok(Math.abs(w.rotation.reduce((s: number, q: number, k: number) => s + q * g.rotation[k], 0)) > .999999, `${label}: ${w.name} turned`)
+    })
+  }
+  const edits = { mouth__upper: 80, mouth__side: 40, corner_R_upper: 50, brow_L_knit: 60, cheek_L_height: 5, nose__tip: 30, jaw__open: 20, jaw__side: 30, head__y: 25, knee_L_bend: 30 }
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { sex: 'male', ...edits } })
+  const photo = await save()
+  await ok('load_state', { path }); same(photo, await save(), 'photo pose')
+
+  // A pose kept as bones, with shifts of its own under the controls.
+  await ok('flip_pose')
+  await ok('set_controls', { values: edits })
+  for (const extra of [{}, { face: 50 }, { mirror: true, body: 70 }, { face: 0 }]) {
+    await ok('set_controls', { values: { face: 100, body: 100, mirror: false, ...extra } })
+    const first = await save()
+    assert.ok(Object.keys(first.pose.offsets).length > 5)
+    for (let i = 0; i < 3; i++) { await ok('load_state', { path }); same(first, await save(), JSON.stringify(extra)) }
+  }
+
+  // Older files have only the finished positions, or the shifts they were loaded with.
+  await ok('set_controls', { values: { face: 100, body: 100, mirror: false } })
+  const old = await save()
+  delete old.pose.offsets
+  for (const b of old.bones) delete b.offset
+  await writeFile(path, JSON.stringify(old))
+  await ok('load_state', { path })
+  const again = await save()
+  for (const name of ['UpLip', 'R_UpLip', 'R_InBrow', 'Jaw']) {
+    const at = (f: any) => { const b = f.bones.find((b: any) => b.name === name); return b.position.map((v: number, k: number) => v - f.bones[b.parent].position[k]) }
+    assert.ok(Math.hypot(...at(old).map((v: number, k: number) => v - at(again)[k])) < .001, name)
+  }
+  await ok('load_state', { path }); same(again, await save(), 'older file')
+
+  // Taking the face from the same file keeps its shifts, the nose and the mouth area too.
+  await ok('apply_parts', { path, parts: ['face'] })
+  const mixed = await save()
+  for (const b of again.bones) if (b.offset) assert.ok(Math.hypot(...b.offset.map((v: number, k: number) => v - mixed.bones.find((m: any) => m.name === b.name).offset[k])) < 1e-6, b.name)
+  await ok('load_state', { path: before })
 })
 
 test('load_blend rejects a missing file and a path that is not .blend', async () => {

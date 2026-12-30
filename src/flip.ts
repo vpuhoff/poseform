@@ -25,6 +25,7 @@ export function flipPoseFile(data: PoseFile): PoseFile {
       rotation: unit(mirrorQuat(src.rotation)),
       ...(src.position ? { position: mirrorPoint(src.position) } : {}),
       ...(src.rest ? { rest: mirrorPoint(src.rest) } : {}),
+      ...(src.offset ? { offset: mirrorPoint(src.offset) } : {}),
     }
   })
   return {
