@@ -168,6 +168,39 @@ test('check_contact measures whether each sole meets the floor', async () => {
   await ok('reset_controls', { include_general: true })
 })
 
+test('check_pose finds broken and twisted joints and changes nothing', async () => {
+  await ok('reset_controls', { include_general: true })
+  assert.match((await ok('check_pose')).text, /^Сломанных и перекрученных суставов нет/) // the example
+  await ok('set_controls', { values: { body: 0, hands: 0, face: 0 } })
+  assert.match((await ok('check_pose')).text, /^Сломанных и перекрученных суставов нет/)
+  // Natural bends, also large ones, are fine.
+  await ok('set_controls', { values: { elbow_both_bend: 120, knee_both_bend: 100, thigh_both_lift: 90, palm_both_curl: 80 } })
+  assert.match((await ok('check_pose')).text, /^Сломанных и перекрученных суставов нет/)
+  await ok('reset_controls')
+  const cases: [string, number, RegExp][] = [
+    ['knee_L_bend', -40, /L_Calf \(колено\): выгнут в обратную сторону -\d+°/], ['knee_R_side', 30, /R_Calf \(колено\): сгиб вбок/], ['elbow_R_bend', -50, /R_Forearm \(локоть\): выгнут в обратную/],
+    ['palm_L_twist', 120, /L_Hand \(запястье\): скрутка вокруг кости/], ['Index_R_middle', -70, /R_Index1 \(средний сустав пальца\): выгнут в обратную/], ['head__y', 100, /Head \(голова\): скрутка вокруг кости/],
+  ]
+  for (const [id, value, expected] of cases) {
+    await ok('set_controls', { values: { [id]: value } })
+    const before = (await ok('get_pose', { fingers: true })).text, { text } = await ok('check_pose')
+    assert.match(text, /^Сломано \(1\):/, `${id}: ${text}`); assert.match(text, expected)
+    assert.equal((await ok('get_pose', { fingers: true })).text, before); assert.deepEqual(await state(), { body: 0, hands: 0, face: 0, [id]: value })
+    // The advice must work when it is followed.
+    const [, fix, to] = text.match(/Вернёт в норму (\w+): (-?\d+)/)!
+    assert.equal(fix, id)
+    await ok('set_controls', { values: { [fix]: Number(to) } })
+    assert.match((await ok('check_pose')).text, /^Сломанных и перекрученных суставов нет/, id)
+    await ok('reset_controls')
+  }
+  // Both sides are measured alike.
+  await ok('set_controls', { values: { knee_both_side: 30, palm_both_twist: 100 } })
+  const angles = [...(await ok('check_pose')).text.matchAll(/^([LR])_(Calf|Hand) .*? (-?\d+)°, норма/gm)].map(m => [m[2], m[1], Math.abs(+m[3])])
+  assert.equal(angles.length, 4)
+  for (const bone of ['Calf', 'Hand']) { const [a, b] = angles.filter(x => x[0] === bone).map(x => x[2] as number); assert.ok(Math.abs(a - b) <= 2, `${bone}: ${a} ${b}`) }
+  await ok('reset_controls', { include_general: true })
+})
+
 test('check_intersections sees a hand inside the body', async () => {
   await ok('reset_controls', { include_general: true }); await ok('set_controls', { values: { body: 0, hands: 0, face: 0 } })
   assert.equal((await ok('check_intersections')).text, 'Пересечений нет.')

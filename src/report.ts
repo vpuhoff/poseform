@@ -80,6 +80,26 @@ export function describeClashes(list: Clash[]) {
   return ['Пересечения:', ...real.map(c => `${c.part} → ${c.into} (у ${c.near}): внутри ${Math.round(c.share * 100)}%, глубина до ${c.depth.toFixed(1)} см, ${c.way ? `освободится, если сдвинуть: ${shift(c.way)} см` : 'простым сдвигом до 16 см не освободить'}`)].join('\n')
 }
 
+export interface PoseIssue {
+  bone: string; kind: string; side: string; axis: 'flex' | 'side' | 'twist'; value: number; least: number; most: number; over: number; broken: boolean
+  weight: string; fix: { id: string; value: number } | null
+}
+export interface PoseCheck { found: PoseIssue[]; checked: number }
+const PARTS_RU: Record<string, string> = { Spine0: 'поясница', Spine1: 'спина', Spine2: 'грудь', Neck: 'шея', Head: 'голова', UpperArm: 'плечо', Forearm: 'локоть', Hand: 'запястье', Thigh: 'бедро', Calf: 'колено', Foot: 'лодыжка',
+  Finger0: 'основание пальца', Finger1: 'средний сустав пальца', Finger2: 'кончик пальца' }
+const HINGES = ['Forearm', 'Calf', 'Finger1', 'Finger2']
+export function describePoseCheck({ found, checked }: PoseCheck) {
+  if (!found.length) return `Сломанных и перекрученных суставов нет, проверено ${checked}. Углы в пределах нормы, но на естественность всей позы это не указывает.`
+  const what = ({ kind, axis, value, least }: PoseIssue) => axis === 'twist' ? 'скрутка вокруг кости' : axis === 'side' ? (HINGES.includes(kind) ? 'сгиб вбок' : 'отклонение вбок')
+    : value < least && HINGES.includes(kind) ? 'выгнут в обратную сторону' : 'сгиб'
+  const line = (f: PoseIssue) => `${f.bone} (${PARTS_RU[f.kind]}): ${what(f)} ${Math.round(f.value)}°, норма ${f.least}..${f.most}°. ${f.fix ? `Вернёт в норму ${f.fix.id}: ${f.fix.value}` : `Одним регулятором не исправить; ближе к исходной позе — уменьшить ${f.weight}`}`
+  const broken = found.filter(f => f.broken), odd = found.filter(f => !f.broken), lines: string[] = []
+  if (broken.length) lines.push(`Сломано (${broken.length}):`, ...broken.map(line))
+  if (odd.length) lines.push(`На границе нормы (${odd.length}), проверьте рендером:`, ...odd.map(line))
+  if (found.some(f => f.kind === 'Calf' && f.axis === 'side')) lines.push('Колено сгибается только вперёд-назад. Если нога развёрнута наружу, поворачивать нужно бедро (thigh_*_twist), а не гнуть колено вбок.')
+  return [...lines, `Проверено суставов: ${checked}. Подсказки считаны по одной: после правки проверьте снова.`].join('\n')
+}
+
 export interface Resolved { before: Clash[]; after: Clash[]; arms: { side: string; turned: number[]; changed: Record<string, number> }[] }
 export function describeResolved({ before, after, arms }: Resolved) {
   if (!arms.length) return `Рукам двигаться не нужно. ${describeClashes(after)}`

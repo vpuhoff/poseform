@@ -15,14 +15,14 @@ import { installModel, MIME } from './model-files.ts'
 import { checkPackage, describeInspect, inspectPackage, readPackage } from './package.ts'
 import { keepExcept, mergeParts, PARTS, type Part, type PoseFile } from './parts.ts'
 import { buildPosePlayer, buildSims4 } from './sims4.ts'
-import { describeClashes, describeContact, describeEffects, describeEvaluation, describeFaceRefined, describeMatch, describePose, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type FaceRefined, type GroundContact, type RawPhoto, type Refined, type Resolved, type Skeleton, type ViewMatch } from './report.ts'
+import { describeClashes, describeContact, describeEffects, describeEvaluation, describeFaceRefined, describeMatch, describePose, describePoseCheck, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type FaceRefined, type GroundContact, type PoseCheck, type RawPhoto, type Refined, type Resolved, type Skeleton, type ViewMatch } from './report.ts'
 import type { Page } from 'playwright'
 
 /** Names of the places in contact.js. */
 const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'belly', 'chest', 'opposite_chest', 'thigh', 'neck_back', 'head_back', 'cheek', 'chin', 'forehead'] as const
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
 const INSTRUCTIONS = `Управление Poseform — 3D-студией поз. Как правильно пользоваться сервером, читайте инструментом docs: без аргументов он отдаёт GUIDE.md. Порядок работы: docs → status → list_controls → set_controls → render → правки.
-Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Касается ли стопа пола — check_contact, без рендера. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
+Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Касается ли стопа пола — check_contact, без рендера. Сломанные и перекрученные суставы ищет check_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
 После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Если поза в студии другая, похожий ракурс текущей модели ищет match_view. Свою .dae загружает load_model. Позу на риг Sims 4 в .blend пишет export_blend; обратно load_blend и сразу рендер. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Вид как в CAS — render с cas: true, поза студии не меняется. Голову в градусах ставит set_head. Позу слева направо отражает flip_pose; повторный вызов возвращает исходную. Комплект для мода — export_mod; готовый CAS .package — export_sims4; набор Pose Player — export_pose_player. Состав .package смотрит inspect_package, проверку — check_package. Для сборки .blend из .dae нужен Blender 4.x (blender_45 или BLENDER_DAE).
 Регуляторы частей тела добавляются к базовой позе (при старте это поза из примера). Чтобы лепить позу с нуля, поставьте body, hands и face в 0.
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
@@ -715,6 +715,12 @@ server.registerTool('check_intersections', {
   description: 'Проверяет, не ушли ли кисти и предплечья в тело, одежду или другую руку, а голень — в другую ногу. Показывает долю части внутри, глубину и куда сдвигать. Одежда с открытыми краями (пиджак, юбка) может давать неточный ответ: проверяйте рендером.',
   annotations: { readOnlyHint: true, openWorldHint: false },
 }, () => app.run(async page => text(describeClashes(await page.evaluate(() => window.__poseform.intersections()) as Clash[]))))
+
+server.registerTool('check_pose', {
+  title: 'Сломанные и перекрученные суставы',
+  description: 'Сравнивает сгиб, отклонение вбок и скрутку каждого сустава с пределами человеческого тела: колено или локоть согнуты вбок или назад, кисть или фаланга провёрнута вокруг кости. Называет кость, угол, норму и регулятор, который вернёт сустав в норму. Проверяет корпус, руки, ноги и пальцы, кроме большого; лицо не проверяет. Рендер не нужен, поза не меняется. Вызывайте после переноса с фото, загрузки позы и крупных правок.',
+  annotations: { readOnlyHint: true, openWorldHint: false },
+}, () => app.run(async page => text(describePoseCheck(await page.evaluate(() => window.__poseform.checkPose()) as PoseCheck))))
 
 server.registerTool('place_hand', {
   title: 'Поставить кисть',
