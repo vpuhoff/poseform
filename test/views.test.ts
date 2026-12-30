@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { after, before, test } from 'node:test'
 import { PoseformApp } from '../src/app.ts'
 import { createCore } from '../src/core.ts'
@@ -331,27 +332,46 @@ test('the core in Node gives the same pose and checks as the page', async () => 
   // Intersections take seconds and follow from the vertices, so one calm and one extreme pose are enough for them.
   const cases = Array.from({ length: 24 }, (_, i) => ({ example: i % 3 > 0, hits: i === 1 || i === 13, values: Object.fromEntries([['mirror', i % 2 > 0],
     ...ids.filter(() => random() < (i < 12 ? .05 : .6)).map(([id, [min, max]]) => [id, min + (max - min) * random()])]) as Record<string, number | boolean> }))
+  // Poses of photos, as recognised and from finished bones, which a moved root forces.
+  const read = async (name: string) => JSON.parse(await readFile(new URL(`../poses/${name}.json`, import.meta.url), 'utf8'))
+  const files: any[] = []
+  for (const name of ['red-dress', 'hand-on-hip', 'poseink']) for (const extra of [{}, { mirror: true, body: 70, face: 60, mouth__smile: 40 }, { root__y: 150 }]) {
+    const { state, pose, bones } = await read(name)
+    files.push({ state: { ...state, ...extra }, pose, bones })
+  }
   // The page keeps its state in top-level bindings, which only a script in the page can reach.
   const page: any[] = await app.run(page => page.evaluate(`(() => {
     const saved = __poseform.snapshot()
     try {
-      return ${JSON.stringify(cases)}.map(({ example, hits, values }) => {
+      const loaded = ${JSON.stringify(files)}.map(file => {
+        Object.assign(state, defaults); pose = null
+        const next = __pose.fromFile({ ...defaults, ...file.state }, file.pose, file.bones, 0)
+        Object.assign(state, next.state); pose = next.pose
+        drawData = solve()
+        return { differs: next.differs, file: JSON.parse(__poseform.exportJson()), check: __poseform.checkPose(true), feet: __poseform.footContact() }
+      })
+      return [...${JSON.stringify(cases)}.map(({ example, hits, values }) => {
         Object.assign(state, defaults, values, { sex: 0 }); pose = example ? structuredClone(demoData) : null
         drawData = solve()
-        return { bones: rig.map(b => ({ name: b.name, position: sub(b.pos, [0, ground, 0]), rotation: b.q })), vertices: [...drawData],
+        return { bones: __pose.bones(), vertices: [...drawData],
           check: __poseform.checkPose(true), feet: __poseform.footContact(), hits: hits && __poseform.intersections() }
-      })
+      }), ...loaded]
     } finally { Object.assign(state, saved.state); pose = saved.pose; render() }
   })()`))
   /** Numbers may differ in the last digits between two versions of V8, everything else must be equal. */
   const same = (a: any, b: any, path: string): void => {
     if (typeof a === 'number' && typeof b === 'number') return assert.ok(Object.is(a, b) || Math.abs(a - b) < 1e-5, `${path}: ${a} ${b}`)
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return assert.equal(a, b, path)
-    assert.deepEqual(Object.keys(a), Object.keys(b), path)
+    assert.deepEqual(Object.keys(a).sort(), Object.keys(b).sort(), path)
     for (const key of Object.keys(a)) same(a[key], b[key], `${path}.${key}`)
   }
   cases.forEach(({ example, hits, values }, i) => {
     core.reset({ example }); core.set(values)
     same({ bones: core.bones(), vertices: [...core.vertices()], check: core.checkPose(true), feet: core.footContact(), hits: hits && core.intersections() }, page[i], `case ${i}`)
   })
+  files.forEach((file, i) => {
+    core.reset({ example: false })
+    same({ differs: core.load(file), file: core.file(), check: core.checkPose(true), feet: core.footContact() }, page[cases.length + i], `file ${i}`)
+  })
+  assert.ok(page.slice(cases.length).some(p => p.differs) && page.slice(cases.length).some(p => !p.differs))
 })

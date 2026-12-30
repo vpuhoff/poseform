@@ -14,6 +14,7 @@ import { flipPoseFile } from './flip.ts'
 import { installModel, MIME } from './model-files.ts'
 import { checkPackage, describeInspect, inspectPackage, readPackage } from './package.ts'
 import { keepExcept, mergeParts, PARTS, type Part, type PoseFile } from './parts.ts'
+import { fileSchema } from './pose-file.ts'
 import { buildPosePlayer, buildSims4 } from './sims4.ts'
 import { describeClashes, describeContact, describeEffects, describeEvaluation, describeFaceRefined, describeMatch, describePose, describePoseCheck, describeRefined, describeResolved, ENDS, photoPoints, weakJoints, type Clash, type Effect, type Evaluation, type FaceRefined, type GroundContact, type PoseCheck, type RawPhoto, type Refined, type Resolved, type Skeleton, type ViewMatch } from './report.ts'
 import type { Page } from 'playwright'
@@ -280,23 +281,6 @@ server.registerTool('get_state', {
   if (file) await write(file, await page.evaluate(() => window.__poseform.exportJson()))
   return text(`Изменено: ${json(changed(await getControls(page)))}${file ? `\nСохранено: ${file}` : ''}`)
 }))
-
-const point = z.array(z.number()).min(2).max(3).nullable()
-const quaternion = z.array(z.number()).length(4).refine(q => Math.hypot(...q) > 1e-6, 'нулевой поворот')
-const vector = z.array(z.number()).length(3)
-const boneSchema = z.object({ name: z.string(), rotation: quaternion, position: vector.optional(), rest: vector.optional(), offset: vector.optional() })
-const poseSchema = z.object({
-  points: z.record(z.string(), point).optional(), world: z.array(point).optional(),
-  left: z.array(point).optional(), right: z.array(point).optional(), left2: z.array(point).optional(), right2: z.array(point).optional(),
-  expr: z.record(z.string(), z.number()).optional(), head: z.array(z.number()).length(3).optional(),
-  aspect: z.number().positive().optional(), sample: z.boolean().optional(),
-  bones: z.record(z.string(), quaternion).optional(),
-  offsets: z.record(z.string(), vector).optional(),
-  shifts: z.array(z.object({ name: z.string(), position: vector.optional() })).optional().catch(undefined), // older files
-  source: z.object({ file: z.string().optional(), photos: z.array(z.object({ name: z.string(), yaw: z.number().optional(), pitch: z.number().optional() })).optional() }).optional().catch(undefined),
-}).nullable()
-const fileSchema = z.object({ state: z.record(z.string(), z.union([z.number(), z.boolean()])), pose: poseSchema,
-  bones: z.array(boneSchema).default([]) })
 
 const keepSchema = z.array(z.enum(PARTS)).min(1).optional()
   .describe('Части текущей позы, которые не брать из файла: body, hands, head, face')

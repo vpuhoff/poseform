@@ -3,7 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { installModel } from './model-files.ts'
 
 const HTML = fileURLToPath(new URL('../app/Poseform.html', import.meta.url))
-const SCRIPTS = ['./models.js', './views.js', './bridge.js', './compare.js', './face.js', './contact.js', './anatomy-face.js', './anatomy.js'].map(p => fileURLToPath(new URL(p, import.meta.url)))
+const SCRIPTS = ['./models.js', './views.js', './pose.js', './bridge.js', './compare.js', './face.js', './contact.js', './anatomy-face.js', './anatomy.js'].map(p => fileURLToPath(new URL(p, import.meta.url)))
 /** Replaces the male model that is drawn into Poseform.html. */
 const MALE = fileURLToPath(new URL('../models/MortimerGoth', import.meta.url))
 
