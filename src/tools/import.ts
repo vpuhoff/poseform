@@ -184,7 +184,7 @@ export function registerImport(server: McpServer) {
 
   server.registerTool('apply_parts', {
     title: 'Взять части позы из файла',
-    description: 'Берёт из файла только указанные части, остальное оставляет как сейчас. parts: body — корпус, руки и ноги без кистей; hands — кисти и пальцы; head — поворот головы; face — мимика. Файл .json, .blend или .package. Для .blend при нескольких Action сначала загрузите его через load_blend. Если источник .blend, в ответе тот же коллаж, что у load_blend.',
+    description: 'Берёт из файла только указанные части, остальное оставляет как сейчас. parts: body — корпус, руки и ноги без кистей; hands — кисти и пальцы; head — поворот головы; face — мимика. Файл .json, .blend или .package. Для .blend при нескольких Action сначала загрузите его через load_blend. Если источник .blend, в ответе тот же коллаж, что у load_blend. После вызова проверьте check_intersections: кисть следует за новым предплечьем и может зайти в тело.',
     inputSchema: {
       path: z.string().describe('.json, .blend или .package'),
       parts: z.array(z.enum(PARTS)).min(1).describe('Какие части взять из файла'),

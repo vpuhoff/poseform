@@ -74,7 +74,10 @@ docs → status → load_model → load_reference → сверка и правк
 
 - `compare_reference` — фото и модель рядом;
 - `evaluate_reference` — ошибка углов и суставов;
+- `check_pose` — не сломало ли распознавание суставы и лицо;
 - `render` минимум с двух ракурсов, кисти и лицо крупно через `focus`.
+
+Распознавание ошибается, особенно в глубине и на закрытых частях тела, поэтому перенесённую позу сразу не считайте готовой. «Сломано» в `check_pose` исправьте: он называет регулятор и значение для `set_controls`. «На границе нормы» сверьте с фото: если поза там такая же, оставьте. После правок и доводки по фото вызовите `check_pose` ещё раз, а в конце — `resolve_intersections`.
 
 `load_reference` сам подгоняет мимику. Если улыбка или бровь слабее фото, вызовите `refine_face_to_reference`. Для отдельного портрета передайте его в `path`: тело не меняется.
 
@@ -114,6 +117,8 @@ docs → status → load_model → load_reference → сверка и правк
 `load_blend`. В ответе сразу коллаж `front`, `three_quarter_left`, `model_left`, `back`. Модель на экране не меняется. Регуляторы после загрузки с нуля: правки уже в костях.
 
 Если в файле несколько Action, укажите `action`. Чтобы взять только тело и оставить голову с лицом: `keep: ["head", "face"]`. Части из другого файла — `apply_parts`.
+
+После `apply_parts` или загрузки с `keep` вызовите `check_intersections`. Кисть следует за предплечьем, а лицо за головой, поэтому ладонь может оказаться в другом месте и зайти в тело. Если зашла — `resolve_intersections`, затем рендер.
 
 Если в сцене `pose_flipped`, поза в Blender показана как в CAS и при загрузке отражается обратно. Взять файл как есть: `mirror: false`.
 
@@ -174,6 +179,7 @@ docs → status → load_model → load_reference → сверка и правк
 | После `load_blend` модель та же | Так и задумано: импорт меняет позу, не сетку |
 | CAS выглядит зеркально | Смотреть `render` с `cas: true`. В студии стороны исходные |
 | Рука снова в теле после доводки по фото | В конце вызвать `resolve_intersections` |
+| Кисть в теле после `apply_parts` или `keep` | `check_intersections`, затем `resolve_intersections` |
 | Агент двигает не ту руку | `L` и `R` — стороны модели. Проверить рендером |
 | Сустав выглядит сломанным, пальцы смяты | `check_pose`: назовёт кость, угол и регулятор |
 | Лицо перекошено, губы или глаза разъехались | `check_pose` с `part: "face"`, затем рендер с подсказанного ракурса |
@@ -183,10 +189,10 @@ docs → status → load_model → load_reference → сверка и правк
 
 1. `docs`, затем `status`
 2. `load_model`, если пользователь дал `.dae`
-3. `load_reference` → при другой позе в студии `match_view` и `render` с найденными углами; после переноса позы `compare_reference` → `evaluate_reference` → `render`
-4. Правки: `refine_to_reference`, `refine_face_to_reference`, `set_controls`, `set_head`
+3. `load_reference` → при другой позе в студии `match_view` и `render` с найденными углами; после переноса позы `compare_reference` → `evaluate_reference` → `check_pose` → `render`
+4. Правки: сначала то, что `check_pose` назвал сломанным, затем `refine_to_reference`, `refine_face_to_reference`, `set_controls`, `set_head`
 5. Снова рендер с двух ракурсов, кисти и лицо через `focus`. Если двигали стопу или колено — `check_contact`
-6. `check_pose`, затем `resolve_intersections`
+6. Снова `check_pose`, затем `resolve_intersections`. После `apply_parts` или `keep` — `check_intersections`
 7. `get_state` с `path` и `export_blend`
 8. После файла от пользователя: `load_blend`, рендер, при необходимости `render` с `cas: true`
 9. `export_mod`, затем по просьбе пользователя `export_sims4` для CAS и `export_pose_player` для режима жизни. Перед выдачей файла — `check_package`
