@@ -7,7 +7,7 @@ import { describe, GROUPS, groupOf, resolve, show } from '../controls.ts'
 import { flipBlend } from '../blender.ts'
 import { flipPoseFile } from '../flip.ts'
 import { fileSchema } from '../pose-file.ts'
-import { describeClashes, describeResolved, type Clash, type Resolved, type Skeleton } from '../report.ts'
+import { describeClashes, describePressed, describeResolved, type Clash, type Pressed, type Resolved, type Skeleton } from '../report.ts'
 import { app, getControls, text, json, apply, checkTarget, checkRegion, baseOf, baked } from './shared.ts'
 
 /** Names of the places in contact.js. */
@@ -178,6 +178,19 @@ export function registerPose(server: McpServer) {
   }, ({ side, target, palm }) => app.run(async page => {
     const r: { miss: number; changed: Record<string, number>; clash: Clash[] } = await page.evaluate(a => window.__poseform.placeHand(...a), [side, target, palm] as const)
     return text(`${r.miss < 3 ? 'Кисть на месте' : 'До места не дотянулась'}: промах ${r.miss.toFixed(1)} см.\nРегуляторы: ${json(r.changed)}\n${describeClashes(r.clash)}`)
+  }))
+
+  server.registerTool('press_hand', {
+    title: 'Прижать кисть к телу',
+    description: 'Закрывает небольшой зазор между кистью и телом или одеждой, когда рука в целом стоит верно: чуть сдвигает руку и сгибает пальцы, пока ладонь и пальцы не лягут на поверхность. Место не выбирает: кисть ложится туда, где она ближе всего. Меняет регуляторы только этой руки и её пальцев одним шагом истории, печатает зазор каждого пальца до и после. Если кисть далеко, ничего не меняет: для этого place_hand.',
+    inputSchema: {
+      side: z.enum(['L', 'R']).describe('Рука модели'),
+      reach: z.number().min(1).max(12).default(5).describe('Наибольший зазор в сантиметрах, который можно закрыть. Чем он больше, тем сильнее сдвинется рука'),
+    },
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, ({ side, reach }) => app.run(async page => {
+    const r: Pressed = await page.evaluate(a => window.__poseform.pressHand(...a), [side, reach] as const)
+    return text(describePressed(r))
   }))
 
   server.registerTool('resolve_intersections', {

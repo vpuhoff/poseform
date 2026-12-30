@@ -283,6 +283,17 @@ test('resolve_intersections frees the hand with a small change of one arm', asyn
   await ok('reset_controls', { include_general: true })
 })
 
+test('press_hand closes the gap, is one step of history and leaves nothing for resolve_intersections', async () => {
+  await ok('set_controls', { values: { body: 0, hands: 0, face: 0, arm_R_lift: -35 } })
+  const start = await state(), { text } = await ok('press_hand', { side: 'R' })
+  assert.match(text, /^R: кисть сдвинулась на [\d.]+ см/); assert.doesNotMatch(text, /Не касаются/)
+  assert.match((await ok('resolve_intersections')).text, /^Рукам двигаться не нужно/)
+  await ok('history', { action: 'undo' }); assert.deepEqual(await state(), start)
+  await ok('set_controls', { values: { arm_R_lift: 30 } })
+  await fails('press_hand', { side: 'R' }, /place_hand/)
+  await ok('reset_controls', { include_general: true })
+})
+
 test('place_hand reaches, stays outside, changes one arm and is one step of history', async () => {
   const start = await state()
   for (const [side, target] of [['L', 'hip'], ['R', 'belly'], ['L', { bone: 'Spine2', offset: [0, 0, 25] }]] as const) {

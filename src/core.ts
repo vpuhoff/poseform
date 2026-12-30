@@ -14,6 +14,7 @@ const HOST = `
   let drawData
   var __poseform = {
     limits: ids => ids.map(id => { const f = regions.flatMap(r => Object.values(r.configs).flat()).find(f => f.id === id); return [f.min, f.max] }),
+    apply: next => { Object.assign(state, next); drawData = solve() },
   }`
 
 /** Reads and writes the scripts' top-level bindings, which are not properties of the context. */
@@ -31,6 +32,7 @@ const ACCESS = `({
   checkPose: (all, part) => __poseform.checkPose(all, part),
   footContact: () => __poseform.footContact(),
   intersections: () => __poseform.intersections(),
+  pressHand: (side, reach) => __poseform.pressHand(side, reach),
 })`
 
 const FLAGS = ['mirror', 'texture', 'bones']
@@ -129,5 +131,7 @@ export async function createCore() {
     checkPose: (all = false, part: 'all' | 'body' | 'face' = 'all'): any => structuredClone(pose().checkPose(all, part)),
     footContact: (): any => structuredClone(pose().footContact()),
     intersections: (): any => structuredClone(pose().intersections()),
+    /** Brings a hand that is almost there onto the body; changes the controls of this arm. Gaps are in centimetres. */
+    pressHand: (side: 'L' | 'R', reach = 5): any => structuredClone(pose().pressHand(side, reach)),
   }
 }

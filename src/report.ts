@@ -135,6 +135,18 @@ export function describePoseCheck({ found, checked, part = 'all', faceChecked, v
   return [...lines, `Проверено суставов: ${checked}${faceChecked === undefined ? '' : `, костей лица: ${faceChecked}`}. Подсказки считаны по одной: после правки проверьте снова.`].join('\n')
 }
 
+export interface Pressed { side: string; back: boolean; before: Record<string, number>; after: Record<string, number>; moved: number; turned: number[]; changed: Record<string, number>; clash: Clash[] }
+export function describePressed({ side, back, before, after, moved, turned, changed, clash }: Pressed) {
+  const n = (v: number) => (Math.round(v * 10) / 10 || 0).toFixed(1), off = Object.keys(after).filter(k => after[k] > .7)
+  return [
+    Object.keys(changed).length ? `${side}: кисть сдвинулась на ${n(moved)} см. Повернулись: плечо на ${turned[0].toFixed(0)}°, предплечье на ${turned[1].toFixed(0)}°, кисть на ${turned[2].toFixed(0)}°.` : `${side}: кисть уже лежит на теле, поза не изменена.`,
+    `До тела, см (минус — внутри): ${Object.keys(after).map(k => `${k} ${n(before[k])} → ${n(after[k])}`).join(', ')}.`,
+    ...(off.length ? [`Не касаются: ${off.join(', ')}.`] : []),
+    ...(back ? ['Кисть повёрнута к телу тыльной стороной: прижата ею, а не ладонью.'] : []),
+    `Регуляторы: ${JSON.stringify(changed)}`, describeClashes(clash),
+  ].join('\n')
+}
+
 export interface Resolved { before: Clash[]; after: Clash[]; arms: { side: string; turned: number[]; changed: Record<string, number> }[] }
 export function describeResolved({ before, after, arms }: Resolved) {
   if (!arms.length) return `Рукам двигаться не нужно. ${describeClashes(after)}`

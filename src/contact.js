@@ -18,29 +18,84 @@ Object.assign(window.__poseform, (() => {
   const body = b => !ARM.test(b)
   const facing = () => { const f = rotate(B.Spine2.q, Z); return Math.atan2(f[0], f[2]) }
 
-  /** Generalised winding number: about 1 inside a surface and 0 outside, also when it has holes. */
-  function inside(points, triangles, where = at) {
-    const d = drawData, low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
-    for (const i of triangles) for (let k = 0; k < 3; k++) { const v = d[i * 8 + k]; if (v < low[k]) low[k] = v; if (v > high[k]) high[k] = v }
-    return points.filter(p => {
-      const [x, y, z] = where(p)
-      if (x < low[0] || y < low[1] || z < low[2] || x > high[0] || y > high[1] || z > high[2]) return false
+  /**
+   * A test whether a point is inside a surface: the generalised winding number, about 1 inside and 0 outside, also when there are holes.
+   * Triangles far from the point count as groups. The surface is copied, so the pose may change afterwards.
+   */
+  function insideOf(triangles, size = .04) {
+    const groups = new Map()
+    for (let t = 0; t < triangles.length; t += 3) {
+      const [a, b, c] = [at(triangles[t]), at(triangles[t + 1]), at(triangles[t + 2])], middle = mul(add(add(a, b), c), 1 / 3), key = middle.map(x => Math.floor(x / size)).join()
+      if (!groups.has(key)) groups.set(key, { list: [], area: [0, 0, 0], sum: [0, 0, 0], weight: 0 })
+      const g = groups.get(key), area = mul(cross(sub(b, a), sub(c, a)), .5), weight = Math.hypot(...area)
+      g.list.push(...a, ...b, ...c); g.area = add(g.area, area); g.sum = add(g.sum, mul(middle, weight)); g.weight += weight
+    }
+    const all = [...groups.values()].filter(g => g.weight).map(g => {
+      const centre = mul(g.sum, 1 / g.weight)
+      let radius = 0
+      for (let i = 0; i < g.list.length; i += 3) radius = Math.max(radius, Math.hypot(g.list[i] - centre[0], g.list[i + 1] - centre[1], g.list[i + 2] - centre[2]))
+      return { d: Float64Array.from(g.list), area: g.area, centre, far: (radius * 2.5) ** 2 }
+    })
+    return ([x, y, z]) => {
       let sum = 0
-      for (let t = 0; t < triangles.length; t += 3) {
-        const i = triangles[t] * 8, j = triangles[t + 1] * 8, k = triangles[t + 2] * 8
-        const ax = d[i] - x, ay = d[i + 1] - y, az = d[i + 2] - z, bx = d[j] - x, by = d[j + 1] - y, bz = d[j + 2] - z, cx = d[k] - x, cy = d[k + 1] - y, cz = d[k + 2] - z
-        const la = Math.sqrt(ax * ax + ay * ay + az * az), lb = Math.sqrt(bx * bx + by * by + bz * bz), lc = Math.sqrt(cx * cx + cy * cy + cz * cz)
-        sum += Math.atan2(ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx),
-          la * lb * lc + (ax * bx + ay * by + az * bz) * lc + (bx * cx + by * cy + bz * cz) * la + (cx * ax + cy * ay + cz * az) * lb)
+      for (const { d, area, centre, far } of all) {
+        const gx = centre[0] - x, gy = centre[1] - y, gz = centre[2] - z, away = gx * gx + gy * gy + gz * gz
+        if (away > far) { sum += (area[0] * gx + area[1] * gy + area[2] * gz) / (2 * away * Math.sqrt(away)); continue }
+        for (let i = 0; i < d.length; i += 9) {
+          const ax = d[i] - x, ay = d[i + 1] - y, az = d[i + 2] - z, bx = d[i + 3] - x, by = d[i + 4] - y, bz = d[i + 5] - z, cx = d[i + 6] - x, cy = d[i + 7] - y, cz = d[i + 8] - z
+          const la = Math.sqrt(ax * ax + ay * ay + az * az), lb = Math.sqrt(bx * bx + by * by + bz * bz), lc = Math.sqrt(cx * cx + cy * cy + cz * cz)
+          sum += Math.atan2(ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx),
+            la * lb * lc + (ax * bx + ay * by + az * bz) * lc + (bx * cx + by * cy + bz * cz) * la + (cx * ax + cy * ay + cz * az) * lb)
+        }
       }
       return Math.abs(sum) / (2 * Math.PI) > .5
-    })
+    }
   }
 
   function nearest(p, vertices) {
     let best = -1, distance = Infinity
     for (const i of vertices) { const o = i * 8, x = drawData[o] - p[0], y = drawData[o + 1] - p[1], z = drawData[o + 2] - p[2], s = x * x + y * y + z * z; if (s < distance) { distance = s; best = i } }
     return { i: best, distance: Math.sqrt(distance) }
+  }
+
+  /** Weights of the corners at the point of a triangle nearest to p. */
+  function closestOn(p, [a, b, c]) {
+    const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a), d1 = dot(ab, ap), d2 = dot(ac, ap)
+    if (d1 <= 0 && d2 <= 0) return [1, 0, 0]
+    const bp = sub(p, b), d3 = dot(ab, bp), d4 = dot(ac, bp)
+    if (d3 >= 0 && d4 <= d3) return [0, 1, 0]
+    const vc = d1 * d4 - d3 * d2
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) { const v = d1 / (d1 - d3); return [1 - v, v, 0] }
+    const cp = sub(p, c), d5 = dot(ab, cp), d6 = dot(ac, cp)
+    if (d6 >= 0 && d5 <= d6) return [0, 0, 1]
+    const vb = d5 * d2 - d1 * d6
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) { const w = d2 / (d2 - d6); return [1 - w, 0, w] }
+    const va = d3 * d6 - d5 * d4
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const w = (d4 - d3) / (d4 - d3 + d5 - d6); return [0, 1 - w, w] }
+    const sum = va + vb + vc
+    return [va / sum, vb / sum, vc / sum]
+  }
+
+  /** A function that gives the distance from a point to a still surface: exact, because on a coarse mesh the nearest vertex can be centimetres away. */
+  function distanceTo(triangles) {
+    const count = triangles.length / 3, corners = [], balls = new Float64Array(count * 4), away = new Float64Array(count)
+    for (let t = 0; t < count; t++) {
+      const c = [0, 1, 2].map(k => at(triangles[t * 3 + k])), centre = mul(c.reduce(add), 1 / 3)
+      corners.push(c); balls.set([...centre, Math.max(...c.map(v => Math.hypot(...sub(v, centre))))], t * 4)
+    }
+    return ([px, py, pz]) => {
+      let best = Infinity
+      for (let t = 0, o = 0; t < count; t++, o += 4) {
+        const x = balls[o] - px, y = balls[o + 1] - py, z = balls[o + 2] - pz, d = Math.sqrt(x * x + y * y + z * z)
+        away[t] = d - balls[o + 3]
+        if (d < best) best = d // the centre is a point of the surface too
+      }
+      for (let t = 0; t < count; t++) if (away[t] < best) {
+        const c = corners[t], w = closestOn([px, py, pz], c)
+        best = Math.min(best, Math.hypot(...[px, py, pz].map((v, k) => c[0][k] * w[0] + c[1][k] * w[1] + c[2][k] * w[2] - v)))
+      }
+      return best
+    }
   }
 
   const PAIRS = ['L', 'R'].flatMap(s => {
@@ -51,10 +106,10 @@ Object.assign(window.__poseform, (() => {
   // To the model's left, up, forward.
   const WAYS = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0], [.7, 0, .7], [-.7, 0, .7], [.7, 0, -.7], [-.7, 0, -.7]]
   /** The shortest shift, of those tried, that frees the part; null if none does. */
-  function wayOut(all, triangles) {
+  function wayOut(all, within) {
     const points = all.filter((_, i) => i % Math.ceil(all.length / 24) === 0), turned = axis(Y, facing())
     for (const size of [.02, .04, .07, .11, .16]) {
-      const left = WAYS.map(way => { const shift = rotate(turned, mul(way, size)); return { way, count: inside(points, triangles, i => add(at(i), shift)).length } }).sort((a, b) => a.count - b.count)[0]
+      const left = WAYS.map(way => { const shift = rotate(turned, mul(way, size)); return { way, count: points.filter(i => within(add(at(i), shift))).length } }).sort((a, b) => a.count - b.count)[0]
       if (left.count <= 1) return mul(left.way, size * CM)
     }
     return null
@@ -65,10 +120,10 @@ Object.assign(window.__poseform, (() => {
     const m = mesh(), out = []
     for (const [part, moving, obstacle, into] of PAIRS) {
       if (only && !part.startsWith(only + ' ')) continue
-      const all = m.vertices(moving), points = all.filter((_, i) => i % Math.ceil(all.length / 260) === 0), triangles = m.triangles(obstacle), found = inside(points, triangles)
+      const all = m.vertices(moving), points = all.filter((_, i) => i % Math.ceil(all.length / 260) === 0), triangles = m.triangles(obstacle), within = insideOf(triangles), found = points.filter(i => within(at(i)))
       if (!found.length) continue
-      const surface = m.vertices(obstacle), deepest = found.map(p => nearest(at(p), surface)).reduce((a, b) => b.distance > a.distance ? b : a)
-      out.push({ part, into, near: m.bone[deepest.i], share: found.length / points.length, depth: deepest.distance * CM, way: exits && deepest.distance * CM >= .7 ? wayOut(all, triangles) : null })
+      const distance = distanceTo(triangles), deepest = found.map(i => ({ i, distance: distance(at(i)) })).reduce((a, b) => b.distance > a.distance ? b : a), near = nearest(at(deepest.i), m.vertices(obstacle)).i
+      out.push({ part, into, near: m.bone[near], share: found.length / points.length, depth: deepest.distance * CM, way: exits && deepest.distance * CM >= .7 ? wayOut(all, within) : null })
     }
     return out
   }
@@ -111,7 +166,7 @@ Object.assign(window.__poseform, (() => {
     // Only what is visible counts: a shirt under a jacket would let the hand slip between them.
     const m = mesh(), near = [], shell = []
     for (const [n, i] of m.vertices(parts).entries()) { const close = Math.hypot(...sub(at(i), centre)) < .3; if (close && n % 2 === 0) near.push(i); else if (!close && n % 3 === 0) shell.push(i) }
-    const hidden = new Set(inside(near, m.triangles(parts), i => add(at(i), mul(normalAt(i), .006))))
+    const within = insideOf(m.triangles(parts)), hidden = new Set(near.filter(i => within(add(at(i), mul(normalAt(i), .006)))))
     shell.push(...near.filter(i => !hidden.has(i)))
     const shellAt = shell.map(at), shellNormal = shell.map(normalAt)
     return p => { let best = 0, d = Infinity; for (let i = 0; i < shellAt.length; i++) { const q = shellAt[i], x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2], n = x * x + y * y + z * z; if (n < d) { d = n; best = i } } return dot(sub(p, shellAt[best]), shellNormal[best]) }
@@ -225,6 +280,103 @@ Object.assign(window.__poseform, (() => {
     return { before, after: intersections(), arms }
   }
 
+  // ---------- Pressing a hand that is almost there ----------
+  /** Signed distance to the visible surface of the body near a point, in metres: negative inside. What lies under clothes does not count. */
+  function surfaceNear(centre, radius) {
+    const m = mesh(), all = m.triangles(body), within = insideOf(all), near = []
+    const visible = new Set(m.vertices(body).filter(i => Math.hypot(...sub(at(i), centre)) < radius && !within(add(at(i), mul(unit(normalAt(i)), .006)))))
+    for (let t = 0; t < all.length; t += 3) if (visible.has(all[t]) && visible.has(all[t + 1]) && visible.has(all[t + 2])) near.push(all[t], all[t + 1], all[t + 2])
+    const distance = distanceTo(near)
+    return { exact: p => distance(p) * (within(p) ? -1 : 1), quick: gridOf(distance, within) }
+  }
+
+  /**
+   * The signed distance read from a grid that is filled where the search looks: the search asks for it a million times.
+   * Next to a node farther from the surface than one cell the side is the same, so the slow test of the side is rarely needed.
+   */
+  function gridOf(distance, within, cell = .006) {
+    const known = new Map(), STEPS = [1, -1, 1024, -1024, 1048576, -1048576]
+    const node = (x, y, z) => {
+      const key = ((x + 512) * 1024 + y + 512) * 1024 + z + 512
+      let d = known.get(key)
+      if (d !== undefined) return d
+      const p = [x * cell, y * cell, z * cell]
+      let side = 0
+      for (const step of STEPS) { const next = known.get(key + step); if (Math.abs(next) > cell * 1.01) { side = Math.sign(next); break } }
+      d = distance(p) * (side || (within(p) ? -1 : 1))
+      known.set(key, d)
+      return d
+    }
+    return p => {
+      const gx = p[0] / cell, gy = p[1] / cell, gz = p[2] / cell, x = Math.floor(gx), y = Math.floor(gy), z = Math.floor(gz), u = gx - x, v = gy - y, w = gz - z
+      const row = (j, k) => node(x, y + j, z + k) * (1 - u) + node(x + 1, y + j, z + k) * u
+      return (row(0, 0) * (1 - v) + row(1, 0) * v) * (1 - w) + (row(0, 1) * (1 - v) + row(1, 1) * v) * w
+    }
+  }
+
+  /**
+   * Closes a small gap between a hand and the body: the arm moves as little as it can, the fingers bend until they lie on the surface.
+   * reach: the widest gap to close, in centimetres.
+   */
+  function pressHand(side, reach) {
+    const own = n => side + '_' + n, m = mesh(), arm = armOf(side), { pos, palmRest } = arm, wholeModel = model
+    drawData = solve()
+    const { exact: surface, quick } = surfaceNear(mix(pos('Hand'), pos('Mid1'), .7), .2 + reach / CM)
+    const fingerIds = digits.flatMap((d, i) => (i ? ['base', 'middle', 'tip'] : ['base', 'middle']).map(k => `${d}_${side}_${k}`))
+    const ids = [...arm.ids, ...fingerIds], start = ids.map(id => state[id]), hard = __poseform.limits(ids)
+    const limits = hard.map(([a, b], i) => i < 7 ? [a, b] : [Math.max(a, Math.min(start[i], start[i] - 50)), Math.min(b, start[i] + 60)])
+    const set = v => ids.forEach((id, i) => { state[id] = v[i] })
+
+    // Vertices of the hand ride on their main bone during the search: the bones alone are solved much faster than the mesh.
+    const ride = i => { const b = B[m.bone[i]]; return { i, b, p: rotate(undo(b.q), sub(at(i), pos(b.name.slice(2)))), pad: dot(rotate(undo(b.q), normalAt(i)), palmRest) > .3 } }
+    const few = (list, n) => list.filter((_, i) => i % Math.ceil(list.length / n) === 0)
+    const partOf = test => m.vertices(b => b.startsWith(side + '_') && test.test(b)).map(ride)
+    const parts = [['ладонь', /^._Hand$/, 1], ...digits.map((d, i) => [['большой', 'указательный', 'средний', 'безымянный', 'мизинец'][i], new RegExp(`^._${d}[12]`), i ? 2 : .6])]
+      .map(([name, test, weight]) => ({ name, weight, all: partOf(test) }))
+    const live = r => add(pos(r.b.name.slice(2)), rotate(r.b.q, r.p)), real = r => at(r.i)
+    const gapOf = (list, where, distance = surface) => Math.min(...list.map(r => distance(where(r)))) * CM
+    const measure = () => Object.fromEntries(parts.map(p => [p.name, gapOf(p.all, real)]))
+    const before = measure(), widest = Math.min(...Object.values(before))
+    if (!(widest <= reach)) throw Error(`Кисть ${side} дальше ${reach} см от тела${Number.isFinite(widest) ? `: до него ${widest.toFixed(1)} см` : ''}. Сначала подведите её place_hand или регуляторами, либо увеличьте reach`)
+
+    // A hand with its back to the body touches with whatever is nearer; otherwise it is the pads that must lie on it.
+    const palmWay = () => rotate(B[own('Hand')].q, palmRest), centre = mix(pos('Hand'), pos('Mid0'), .6)
+    const toBody = surface(add(centre, mul(palmWay(), .01))) <= surface(centre) + .002
+    for (const p of parts) { const pads = toBody ? p.all.filter(r => r.pad) : p.all; p.touch = few(pads.length ? pads : p.all, 16) }
+    const solid = [...parts.flatMap(p => few(p.all, 18)), ...few(partOf(/^._(Thumb|Index|Mid|Ring|Pinky)0/), 30), ...few(partOf(/^._Forearm/), 24)]
+    // Vertices of the forearm that were already in the clothes near the elbow are not a reason to move.
+    const allowed = solid.map(r => HAND.test(r.b.name) ? 0 : Math.max(0, -surface(live(r))))
+    const fingers = digits.slice(1).flatMap(d => [0, 1, 2].map(k => {
+      const along = k < 2 ? unit(sub(B[own(d + (k + 1))].rest, B[own(d + k)].rest)) : unit(sub(B[own(d + 2)].rest, B[own(d + 1)].rest))
+      return { bone: B[own(d + k)], parent: B[k ? own(d + (k - 1)) : own('Hand')], along, least: [-20, -3, -3][k] }
+    }))
+    const flex = f => { const d = rotate(undo(f.parent.q), rotate(f.bone.q, f.along)); return Math.atan2(dot(d, palmRest), dot(d, f.along)) / RAD }
+    const least = fingers.map(f => Math.min(f.least, flex(f)))
+    const look = () => { const hand = pos('Hand'), elbow = pos('Forearm'); return { hand, elbow, palmWay: palmWay(), bones: [sub(elbow, pos('UpperArm')), sub(hand, elbow), sub(pos('Mid0'), hand)].map(unit) } }
+    const old = look()
+
+    const residuals = v => {
+      set(v); solve()
+      const now = look(), r = [...mul(sub(now.hand, old.hand), CM * .12), ...mul(sub(now.elbow, old.elbow), CM * .12), ...mul(sub(now.palmWay, old.palmWay), 1.5), ...mul(sub(now.bones[2], old.bones[2]), 1.5)]
+      for (const p of parts) r.push((gapOf(p.touch, live, quick) - .1) * p.weight)
+      solid.forEach((p, i) => r.push(Math.max(0, -quick(live(p)) - allowed[i]) * CM * 2))
+      fingers.forEach((f, i) => r.push(Math.max(0, least[i] - flex(f)) * .2))
+      v.forEach((x, i) => r.push((x - start[i]) * (i < 7 ? .015 : .012)))
+      return r
+    }
+    let best
+    try {
+      model = []
+      const whole = __views.descend(start, limits, residuals).v
+      // A whole degree in the shoulder is up to a centimetre at the fingers: the wrist and the fingers take up what rounding left.
+      best = [...whole.slice(0, 5), ...__views.descend(whole.slice(5), limits.slice(5), w => residuals([...whole.slice(0, 5), ...w])).v]
+    } finally { model = wholeModel; set(start); drawData = solve() }
+    const changed = Object.fromEntries(ids.map((id, i) => [id, best[i]]).filter(([, v], i) => v !== start[i]))
+    if (Object.keys(changed).length) __poseform.apply(changed)
+    const now = look()
+    return { side, back: !toBody, before, after: measure(), turned: now.bones.map((b, i) => angleBetween(b, old.bones[i])), moved: Math.hypot(...sub(now.hand, old.hand)) * CM, changed, clash: intersections(side) }
+  }
+
   const TOUCH = .007, SOLE = .012
   const cm = y => y * CM
   /** Lowest y of these vertices, or null if the part has no mesh. */
@@ -267,5 +419,5 @@ Object.assign(window.__poseform, (() => {
     return { feet, floor: cm(floor), support, height: state.root__height ?? 0, hints }
   }
 
-  return { intersections, placeHand, resolveIntersections, footContact }
+  return { intersections, placeHand, resolveIntersections, pressHand, footContact }
 })())

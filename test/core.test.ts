@@ -152,3 +152,22 @@ test('hands taken without the arms keep their bend at the wrist', () => {
     assert.ok(turned < .1 && moved < 1e-3, `${name}: ${turned}°, ${moved * 1000} mm`)
   }
 })
+
+test('press_hand lays a hovering hand on the body with a small change of that arm', () => {
+  core.set({ ...CLEAN, arm_R_lift: -35 })
+  const start = core.state(), r = core.pressHand('R')
+  assert.ok(r.before['указательный'] > 5)
+  for (const [part, gap] of Object.entries<number>(r.after)) assert.ok(Math.abs(gap) < .7, `${part}: ${gap}`)
+  assert.ok(r.moved < 7, String(r.moved))
+  assert.deepEqual(core.checkPose().found, [])
+  for (const c of core.intersections()) assert.ok(c.depth < .7, `${c.part}: ${c.depth}`)
+  const now = core.state()
+  assert.ok(Object.keys(now).filter(k => now[k] !== start[k]).every(k => /^(arm|elbow|palm|Thumb|Index|Mid|Ring|Pinky)_R_/.test(k)))
+})
+
+test('press_hand leaves a hand that is far away as it was', () => {
+  core.set({ ...CLEAN, arm_R_lift: 30 })
+  const before = core.file()
+  assert.throws(() => core.pressHand('R'), /дальше 5 см/)
+  assert.deepEqual(core.file(), before)
+})
