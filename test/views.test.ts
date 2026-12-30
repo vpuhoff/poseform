@@ -340,23 +340,10 @@ test('the core in Node gives the same pose and checks as the page', async () => 
     files.push({ state: { ...state, ...extra }, pose, bones })
   }
   // The page keeps its state in top-level bindings, which only a script in the page can reach.
-  const page: any[] = await app.run(page => page.evaluate(`(() => {
+  // One pose at a time: the vertices of all of them together take a gigabyte.
+  const onPage = (script: string): Promise<any> => app.run(page => page.evaluate(`(() => {
     const saved = __poseform.snapshot()
-    try {
-      const loaded = ${JSON.stringify(files)}.map(file => {
-        Object.assign(state, defaults); pose = null
-        const next = __pose.fromFile({ ...defaults, ...file.state }, file.pose, file.bones, 0)
-        Object.assign(state, next.state); pose = next.pose
-        drawData = solve()
-        return { differs: next.differs, file: JSON.parse(__poseform.exportJson()), check: __poseform.checkPose(true), feet: __poseform.footContact() }
-      })
-      return [...${JSON.stringify(cases)}.map(({ example, hits, values }) => {
-        Object.assign(state, defaults, values, { sex: 0 }); pose = example ? structuredClone(demoData) : null
-        drawData = solve()
-        return { bones: __pose.bones(), vertices: [...drawData],
-          check: __poseform.checkPose(true), feet: __poseform.footContact(), hits: hits && __poseform.intersections() }
-      }), ...loaded]
-    } finally { Object.assign(state, saved.state); pose = saved.pose; render() }
+    try { ${script} } finally { Object.assign(state, saved.state); pose = saved.pose; render() }
   })()`))
   /** Numbers may differ in the last digits between two versions of V8, everything else must be equal. */
   const same = (a: any, b: any, path: string): void => {
@@ -365,13 +352,31 @@ test('the core in Node gives the same pose and checks as the page', async () => 
     assert.deepEqual(Object.keys(a).sort(), Object.keys(b).sort(), path)
     for (const key of Object.keys(a)) same(a[key], b[key], `${path}.${key}`)
   }
-  cases.forEach(({ example, hits, values }, i) => {
+  for (const [i, { example, hits, values }] of cases.entries()) {
+    const { vertices, ...page } = await onPage(`
+      Object.assign(state, defaults, ${JSON.stringify(values)}, { sex: 0 }); pose = ${example} ? structuredClone(demoData) : null
+      drawData = solve()
+      return { bones: __pose.bones(), vertices: [...drawData],
+        check: __poseform.checkPose(true), feet: __poseform.footContact(), hits: ${hits} && __poseform.intersections() }`)
     core.reset({ example }); core.set(values)
-    same({ bones: core.bones(), vertices: [...core.vertices()], check: core.checkPose(true), feet: core.footContact(), hits: hits && core.intersections() }, page[i], `case ${i}`)
-  })
-  files.forEach((file, i) => {
+    const own = core.vertices()
+    assert.equal(own.length, vertices.length)
+    const wrong = own.findIndex((v, k) => !(Math.abs(v - vertices[k]) < 1e-5))
+    assert.equal(wrong, -1, `case ${i}: vertices[${wrong}]: ${own[wrong]} ${vertices[wrong]}`)
+    same({ bones: core.bones(), check: core.checkPose(true), feet: core.footContact(), hits: hits && core.intersections() }, page, `case ${i}`)
+  }
+  const differs: number[] = []
+  for (const [i, file] of files.entries()) {
+    const page = await onPage(`
+      const file = ${JSON.stringify(file)}
+      Object.assign(state, defaults); pose = null
+      const next = __pose.fromFile({ ...defaults, ...file.state }, file.pose, file.bones, 0)
+      Object.assign(state, next.state); pose = next.pose
+      drawData = solve()
+      return { differs: next.differs, file: JSON.parse(__poseform.exportJson()), check: __poseform.checkPose(true), feet: __poseform.footContact() }`)
     core.reset({ example: false })
-    same({ differs: core.load(file), file: core.file(), check: core.checkPose(true), feet: core.footContact() }, page[cases.length + i], `file ${i}`)
-  })
-  assert.ok(page.slice(cases.length).some(p => p.differs) && page.slice(cases.length).some(p => !p.differs))
+    same({ differs: core.load(file), file: core.file(), check: core.checkPose(true), feet: core.footContact() }, page, `file ${i}`)
+    differs.push(page.differs)
+  }
+  assert.ok(differs.some(d => d > 0) && differs.includes(0))
 })
