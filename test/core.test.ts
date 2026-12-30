@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { beforeEach, test } from 'node:test'
 import { createCore } from '../src/core.ts'
+import { mergeParts } from '../src/parts.ts'
 
 const core = await createCore()
 const CLEAN = { body: 0, hands: 0, face: 0 }
@@ -119,4 +120,35 @@ test('a wrong file changes nothing', async () => {
     assert.throws(() => core.load(bad))
   assert.throws(() => core.setPose({ points: 5 }))
   assert.deepEqual(core.file(), before)
+})
+
+test('a face taken without its head follows the head it is put on', () => {
+  const pose = (values: Record<string, number>) => { core.reset({ example: false }); core.set(values); return core.file() }
+  const face = pose({ head__y: 40, head__x: 15, jaw__open: 50, eye_L_horizontal: 10, mouth__smile: 80, jaw__side: 40 })
+  const head = pose({ head__y: -30, neck__z: 20, knee_L_bend: 40 })
+  // The same edits made by hand: the face of one pose on the head of the other.
+  const want = pose({ head__y: -30, neck__z: 20, knee_L_bend: 40, jaw__open: 50, eye_L_horizontal: 10, mouth__smile: 80, jaw__side: 40 })
+  const bare = (file: typeof face) => ({ ...file, bones: file.bones.map(({ offset, ...bone }) => bone) })
+  for (const [name, merged] of Object.entries({
+    'face from the file': mergeParts(face, head, ['body', 'hands', 'head']), 'face kept': mergeParts(head, face, ['face']),
+    'without offsets': mergeParts(bare(face), bare(head), ['body', 'hands', 'head']),
+  })) {
+    core.load(merged)
+    const { moved, turned } = apart(want.bones, core.bones())
+    assert.ok(turned < .1 && moved < 1.5e-3, `${name}: ${turned}°, ${moved * 1000} mm`)
+    assert.deepEqual(core.checkPose(false, 'face').found, [], name)
+  }
+})
+
+test('hands taken without the arms keep their bend at the wrist', () => {
+  const pose = (values: Record<string, number>) => { core.reset({ example: false }); core.set(values); return core.file() }
+  const grip = { palm_L_bend: 40, palm_L_curl: 60, palm_R_side: 20, Index_R_middle: 50 }
+  const hands = pose({ ...grip, arm_L_lift: -60, elbow_L_bend: 100, arm_R_forward: 70 })
+  const arms = { arm_L_lift: 20, elbow_L_bend: 30, elbow_R_bend: 90, chest__y: 20 }
+  const body = pose(arms), want = pose({ ...arms, ...grip })
+  for (const [name, merged] of Object.entries({ 'hands from the file': mergeParts(hands, body, ['body', 'head', 'face']), 'hands kept': mergeParts(body, hands, ['hands']) })) {
+    core.load(merged)
+    const { moved, turned } = apart(want.bones, core.bones())
+    assert.ok(turned < .1 && moved < 1e-3, `${name}: ${turned}°, ${moved * 1000} mm`)
+  }
 })

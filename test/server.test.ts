@@ -725,6 +725,18 @@ test('keep and apply_parts take body from one pose and head with face from anoth
   await ok('reset_controls', { include_general: true })
 })
 
+test('apply_parts puts a face on a head that looks elsewhere without twisting it', async () => {
+  const path = join(dir, 'turned-face.json')
+  await ok('reset_controls', { include_general: true })
+  await ok('set_controls', { values: { body: 0, hands: 0, face: 0, head__y: 40, jaw__open: 50 } })
+  await ok('get_state', { path })
+  await ok('reset_controls')
+  await ok('set_controls', { values: { head__y: -30 } })
+  await ok('apply_parts', { path, parts: ['face'] })
+  assert.match((await ok('check_pose', { part: 'face' })).text, /^Искажений лица нет/)
+  await ok('reset_controls', { include_general: true })
+})
+
 const joint = (text: string, bone: string) => text.match(new RegExp(`^${bone} .*?\\((-?\\d+), (-?\\d+), (-?\\d+)\\)`, 'm'))!.slice(1).map(Number)
 
 test('flip_pose mirrors the current pose and a second call restores it', async () => {
