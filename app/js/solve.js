@@ -1,4 +1,65 @@
 const digits = ["Thumb", "Index", "Mid", "Ring", "Pinky"];
+const DEGREE = Math.PI / 180,
+  // Bend of each finger joint towards the palm and its freedom sideways, in degrees.
+  FINGER_BEND = [
+    [-40, 95, 30],
+    [-10, 110, 10],
+    [-10, 85, 10],
+  ],
+  KNEE_BEND = [-4, 150, 9],
+  THIGH_TWIST = 50;
+const undo = (q) => [-q[0], -q[1], -q[2], q[3]],
+  ease = (x, a, b) => {
+    let t = clamp((x - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  },
+  // The direction v without its part along the bone.
+  square = (v, bone) => unit(sub(v, mul(bone, dot(v, bone))));
+/**
+ * Turns a bone to the target the way a hinge does: from its parent, without twist and within the limits.
+ * along and forward are the bone and the way it bends, both at rest.
+ */
+function hinge(parent, along, forward, target, [min, max, side]) {
+  along = unit(along);
+  forward = square(forward, along);
+  let across = cross(along, forward),
+    d = unit(rotate(undo(parent), target)),
+    bend = Math.atan2(dot(d, forward), dot(d, along)) / DEGREE;
+  // Past the middle of the forbidden arc the joint is closed too far, not bent backwards.
+  if (bend < (min + max) / 2 - 180) bend += 360;
+  bend = clamp(bend, min, max) * DEGREE;
+  let lean = Math.asin(clamp(dot(d, across), -1, 1));
+  lean = clamp(lean, -side * DEGREE, side * DEGREE);
+  let inPlane = add(mul(along, Math.cos(bend)), mul(forward, Math.sin(bend)));
+  return turn(
+    parent,
+    align(along, add(mul(inPlane, Math.cos(lean)), mul(across, Math.sin(lean)))),
+  );
+}
+/**
+ * How far the thigh turns around itself, in radians. A bent knee shows it by the plane of the bend;
+ * on a straight leg only the toes tell where the knee looks, and the ankle takes a part of that turn.
+ */
+function thighTwist(thigh, along, shin, foot) {
+  along = unit(along);
+  let back = square([0, 0, -1], along),
+    across = cross(along, back),
+    flat = (v) => {
+      let d = rotate(undo(thigh), unit(v));
+      return [dot(d, back), dot(d, across)];
+    };
+  let [x, y] = flat(shin),
+    knee = Math.atan2(y, x),
+    // A knee that seems to bend forwards is an error of depth and says nothing about the turn.
+    sure = ease(Math.hypot(x, y), 0.1, 0.35) * (1 - ease(Math.abs(knee), 1.3, 2)),
+    toes = 0;
+  if (foot) {
+    let [u, w] = flat(foot);
+    toes = 0.6 * Math.atan2(-w, -u) * ease(Math.hypot(u, w), 0.3, 0.6);
+  }
+  let limit = THIGH_TWIST * DEGREE;
+  return clamp(knee * sure + toes * (1 - sure), -limit, limit);
+}
 function solve() {
   if (prepared !== state.sex) geometry();
   let t = state.body / 100,
@@ -22,6 +83,15 @@ function solve() {
     let a3 = p.sample && def ? def : [r[0] * flat, r[1] * flat, depth];
     return [a3[0] * m, a3[1], a3[2]];
   };
+  // On a photo from the side or the back the whole body is turned, not only the chest.
+  // Small turns stay in the spine: the depth of the hips is not reliable enough for them.
+  let root = I,
+    across = !p.sample && v(24, 23);
+  if (across) {
+    let yaw = -Math.atan2(across[2] * m, across[0] * m);
+    root = axis(Y, yaw * t * ease(Math.abs(yaw) / DEGREE, 35, 60));
+    rot.ROOT_bind = root;
+  }
   let torso = I;
   if (d[11] && d[12]) {
     let right = v(12, 11, [1, -0.075, 0]);
@@ -37,7 +107,7 @@ function solve() {
     );
   }
   for (let [i, n] of ["Spine0", "Spine1", "Spine2"].entries())
-    rot[n] = blend(I, torso, (t * (i + 1)) / 3);
+    rot[n] = blend(root, torso, (t * (i + 1)) / 3);
   if (p.head) {
     let [a, b, c] = p.head;
     let q = turn(axis(Z, m * c), turn(axis(Y, m * b), axis(X, a)));
@@ -81,6 +151,9 @@ function solve() {
       ft = pre + "Foot";
     let target = (n, b, u, base = I, amount = t) =>
       (rot[n] = u ? blend(base, align(dir(n, b), u), amount) : base);
+    // The same for a leg: from the hips, which may be turned.
+    let fromRoot = (rest, u) =>
+      blend(root, turn(align(rotate(root, rest), u), root), t);
     let arm = v(11 + k, 13 + k, l ? [0.72, -0.68, 0.15] : [-0.98, 0.22, 0.09]),
       fore = v(13 + k, 15 + k, l ? [-0.55, -0.68, 0.32] : [0.79, 0.39, 0.51]);
     target(a, e, arm, rot.Spine2);
@@ -92,19 +165,30 @@ function solve() {
         rot[a] = blend(rot[a], q, 0.65 * t);
       }
     }
-    target(
-      th,
-      ca,
-      v(23 + k, 25 + k, l ? [-0.045, -1, 0.02] : [-0.46, -0.9, 0.09]),
+    let thigh = v(
+      23 + k,
+      25 + k,
+      l ? [-0.045, -1, 0.02] : [-0.46, -0.9, 0.09],
     );
-    target(
-      ca,
-      ft,
-      v(25 + k, 27 + k, l ? [-0.065, -1, -0.03] : [-0.46, -0.89, -0.06]),
-      rot[th],
-    );
-    let foot = v(27 + k, 31 + k, l ? [-0.05, -1, 1] : [-0.48, -1, 0.17]);
-    if (foot) rot[ft] = blend(I, align(dir(ft, pre + "Toe"), foot), t);
+    rot[th] = thigh ? fromRoot(dir(th, ca), thigh) : root;
+    let shin = v(
+        25 + k,
+        27 + k,
+        l ? [-0.065, -1, -0.03] : [-0.46, -0.89, -0.06],
+      ),
+      foot = v(27 + k, 31 + k, l ? [-0.05, -1, 1] : [-0.48, -1, 0.17]);
+    // The built-in example has directions made for the plain solver.
+    if (shin && !p.sample) {
+      let along = dir(th, ca),
+        twist = thighTwist(rot[th], along, shin, foot);
+      rot[th] = turn(rot[th], axis(along, twist * t));
+      rot[ca] = blend(
+        rot[th],
+        hinge(rot[th], dir(ca, ft), [0, 0, -1], shin, KNEE_BEND),
+        t,
+      );
+    } else target(ca, ft, shin, rot[th]);
+    if (foot) rot[ft] = fromRoot(dir(ft, pre + "Toe"), foot);
     let hand = p[l ? "left" : "right"],
       palm = v(15 + k, 19 + k, l ? [-0.96, 0.2, 0.2] : [0.89, 0.36, -0.34]),
       across = v(17 + k, 19 + k, l ? [-0.28, 0.94, 0.1] : [-0.22, -0.92, 0.12]);
@@ -135,21 +219,27 @@ function solve() {
     );
     rot[e] = blend(rot[e], twist, 0.58);
     rot[pre + "ForearmTwist"] = blend(rot[e], twist, 0.83);
+    let palmSide = mul(
+      cross(dir(j, pre + "Mid0"), dir(pre + "Pinky0", pre + "Index0")),
+      s,
+    );
     for (let i = 0; i < 5; i++) {
       let key = pre + digits[i],
         base = wrist;
       for (let z = 0; z < 3; z++) {
         let name = key + z,
           from = z < 2 ? dir(name, key + (z + 1)) : dir(key + "1", key + "2");
-        if (hand)
+        if (hand) {
+          // Each joint turns from the one before it: aimed from the wrist, curled fingers got twisted.
+          let way = hv(1 + i * 4 + z, 2 + i * 4 + z);
           base = blend(
-            wrist,
-            turn(
-              align(rotate(wrist, from), hv(1 + i * 4 + z, 2 + i * 4 + z)),
-              wrist,
-            ),
+            base,
+            i
+              ? hinge(base, from, palmSide, way, FINGER_BEND[z])
+              : turn(align(rotate(base, from), way), base),
             h,
           );
+        }
         else if (p.sample && i > 0)
           base = turn(axis(Z, (l ? 1 : -1) * s * (i - 2.3) * 0.045 * h), wrist);
         rot[name] = base;

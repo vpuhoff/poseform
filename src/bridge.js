@@ -124,7 +124,8 @@ window.__poseform = (() => {
       if (!points[a] || !points[b]) continue
       const flat = unit([(points[b][0] - points[a][0]) * (aspect || 2 / 3), points[a][1] - points[b][1], 0])
       const depth = world?.[a] && world[b] ? clamp(-unit(sub(world[b], world[a]))[2], -.98, .98) : 0, across = Math.sqrt(1 - depth * depth)
-      rot[side + '_Foot'] = blend(I, align(toeTip(side), [flat[0] * across * (state.mirror ? -1 : 1), flat[1] * across, depth]), state.body / 100)
+      const root = rot.ROOT_bind || I, way = [flat[0] * across * (state.mirror ? -1 : 1), flat[1] * across, depth]
+      rot[side + '_Foot'] = blend(root, turn(align(rotate(root, toeTip(side)), way), root), state.body / 100)
     }
   }
 
@@ -179,7 +180,7 @@ window.__poseform = (() => {
       try {
         // Compare on the model the file was saved with: proportions change the solver's result.
         Object.assign(state, nextState, { sex }); pose = nextPose; solve()
-        const main = /^(ROOT_bind|Pelvis|Spine\d|Neck|Head|[LR]_(UpperArm|Forearm|Hand|Thigh|Calf|Foot))$/
+        const main = /^(ROOT_bind|Pelvis|Spine\d|Neck|Head|[LR]_(UpperArm|Forearm|Hand|Thigh|Calf|Foot|(Thumb|Index|Mid|Ring|Pinky)\d))$/
         for (const b of known) if (main.test(b.name)) worst = Math.max(worst, 2 * Math.acos(Math.min(1, Math.abs(dot(unit(b.rotation), unit(B[b.name].q))))) * 180 / Math.PI)
       } finally { Object.assign(state, before.state); pose = before.pose }
       if (worst > 15) {

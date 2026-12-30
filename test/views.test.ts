@@ -78,6 +78,67 @@ test('a flat foot on the photo is a flat foot on the model', async () => {
   assert.ok(angle < 5, `${angle}`)
 })
 
+/** Applies detector points and returns what check_pose finds, with some angles and bone directions. */
+const transferred = (body: Record<number, number[]>, fist = false) => app.run(page => page.evaluate(([body, fist]) => {
+  const w = window as any, P = w.__poseform, page = (0, eval)('({ B, digits, add, sub, mul, dot, unit, cross, axis, rotate })')
+  const { B, digits, add, sub, mul, dot, unit, cross, axis, rotate } = page
+  const world = Array.from({ length: 33 }, (_, i) => { const [x, y, z] = body[i] ?? [0, 0, 0]; return [x, -y, -z] })
+  const pose: any = { points: Object.fromEntries(Object.entries(body).map(([i, [x, y]]) => [i, [.5 + x / 3, .5 - y / 3, 0]])), world, aspect: 1 }
+  // A fist on the hand at rest: every finger closes by 70, 90 and 60 degrees in its own plane.
+  if (fist) for (const [side, name] of [['L', 'left'], ['R', 'right']]) {
+    const at = (n: string) => B[side + '_' + n].rest, dir = (a: string, b: string) => unit(sub(at(b), at(a)))
+    const palm = mul(unit(cross(dir('Hand', 'Mid0'), dir('Pinky0', 'Index0'))), side === 'L' ? 1 : -1), hand = [at('Hand')]
+    for (const [i, finger] of digits.entries()) {
+      let point = at(finger + 0), closed = 0
+      hand[1 + i * 4] = point
+      for (let z = 0; z < 3; z++) {
+        const along = z < 2 ? dir(finger + z, finger + (z + 1)) : dir(finger + 1, finger + 2)
+        closed += i ? [70, 90, 60][z] : 10
+        point = add(point, mul(rotate(axis(cross(along, palm), closed * Math.PI / 180), along), .03))
+        hand[2 + i * 4 + z] = point
+      }
+    }
+    pose[name] = hand.map(([x, y, z]: number[]) => [x, -y, -z])
+  }
+  P.apply({ ...P.defaults(), sex: 1 }, pose)
+  const { found, angles } = P.checkPose(true), way = (a: string, b: string) => unit(sub(B[b].pos, B[a].pos))
+  const off = (a: string, b: string, i: number, j: number) => !body[i] || !body[j] ? 0 : Math.acos(Math.min(1, dot(way(a, b), unit(sub(body[j], body[i]))))) * 180 / Math.PI
+  const result = { found: found.map((f: any) => `${f.bone} ${f.axis} ${Math.round(f.value)}`), angles: Object.fromEntries(angles.map((a: any) => [a.bone, a])),
+    shins: [off('L_Calf', 'L_Foot', 25, 27), off('R_Calf', 'R_Foot', 26, 28)], front: rotate(B.Pelvis.q, [0, 0, 1]) }
+  P.history(-1, 1)
+  return result
+}, [body, fist] as const))
+
+test('a fist from a photo closes without twisting the fingers', async () => {
+  const { found, angles } = await transferred({ 11: [.18, .45, 0], 12: [-.18, .45, 0], 23: [.1, 0, 0], 24: [-.1, 0, 0] }, true)
+  assert.deepEqual(found, [])
+  for (const side of ['L', 'R']) for (const finger of ['Index', 'Mid', 'Ring', 'Pinky']) for (const [z, bend] of [70, 90, 60].entries()) {
+    const a = angles[`${side}_${finger}${z}`]
+    assert.ok(Math.abs(a.flex - bend) < 6 && Math.abs(a.twist) < 5, `${side}_${finger}${z}: ${JSON.stringify(a)}`)
+  }
+})
+
+test('a leg turned outwards bends at the knee, not sideways', async () => {
+  // The right knee and toes look 40 degrees outwards; the shin goes back in the same plane.
+  const out = [-Math.sin(.7), 0, Math.cos(.7)], knee = [-.12, -.4, .06], ankle = knee.map((v, i) => v - out[i] * .2 - (i === 1 ? .35 : 0))
+  const { found, angles, shins } = await transferred({ ...BODY, 11: [.18, .45, 0], 12: [-.18, .45, 0], 24: [-.1, 0, 0], 26: knee, 28: ankle, 32: ankle.map((v, i) => v + out[i] * .15 - (i === 1 ? .06 : 0)) })
+  assert.ok(!found.some((f: string) => /Calf|Thigh/.test(f)), found.join(', '))
+  assert.ok(Math.abs(angles.R_Thigh.twist) > 20, JSON.stringify(angles.R_Thigh))
+  assert.ok(Math.max(...shins) < 6, `${shins}`) // and still points where it does on the photo
+})
+
+test('a person seen from the back is turned from the hips, not twisted in the waist', async () => {
+  const turned = (yaw: number) => { const a = yaw * Math.PI / 180; return Object.fromEntries(Object.entries(BODY).map(([i, [x, y, z]]) => [i, [x * Math.cos(a) + z * Math.sin(a), y, z * Math.cos(a) - x * Math.sin(a)]])) }
+  for (const yaw of [90, 150, -120]) {
+    const { found, front, shins } = await transferred(turned(yaw)), gap = Math.abs(Math.atan2(front[0], front[2]) * 180 / Math.PI - yaw)
+    assert.ok(Math.min(gap, 360 - gap) < 15, `${yaw}: ${front}`)
+    assert.ok(!found.some((f: string) => /Spine|Calf/.test(f)), `${yaw}: ${found.join(', ')}`)
+    assert.ok(Math.max(...shins) < 10, `${yaw}: ${shins}`)
+  }
+  const { front } = await transferred(turned(25)) // a small turn stays in the spine
+  assert.ok(front[2] > .999, `${front}`)
+})
+
 test('known camera angles are kept, and the pose is turned to match them', async () => {
   const { result, pose } = await recognise([photo(30, .5, [], 15), photo(120), photo(-90)], true, [30, 120, -90])
   assert.deepEqual(result.photos.map((p: any) => p.view.yaw), [30, 120, -90])
