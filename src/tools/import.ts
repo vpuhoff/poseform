@@ -212,6 +212,7 @@ export function registerImport(server: McpServer) {
   }, ({ path, textures }) => app.run(async page => {
     const r = await installModel(page, path, textures)
     sources.customDae = r.file
+    sources.customTextures = Object.fromEntries(Object.entries(textures).filter(([, p]) => p).map(([role, p]) => [role, absolute(p!)]))
     return text([
       `Загружено: ${r.name}, рост ${r.height.toFixed(2)} м, вершин ${r.vertices}. Поза сохранена.`,
       `Части: ${r.meshes.map((m: { name: string }) => m.name).join(', ')}`,

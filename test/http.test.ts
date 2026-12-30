@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, before, test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
 const serverPath = fileURLToPath(new URL('../src/server.ts', import.meta.url))
-let child: ReturnType<typeof spawn>, url: URL
+let child: ReturnType<typeof spawn>, url: URL, data: string
 
 before(async () => {
-  child = spawn(process.execPath, [serverPath, '--http', '--port', '0', '--headless'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  data = await mkdtemp(join(tmpdir(), 'poseform-data-'))
+  child = spawn(process.execPath, [serverPath, '--http', '--port', '0', '--headless'], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, POSEFORM_DATA: data } })
   const started = await new Promise<string>((resolve, reject) => {
     let err = ''
     const timer = setTimeout(() => reject(new Error(`HTTP-сервер не стартовал: ${err}`)), 10_000)
@@ -27,6 +31,7 @@ before(async () => {
 after(async () => {
   if (!child.killed) child.kill('SIGTERM')
   await Promise.race([once(child, 'exit'), new Promise(r => setTimeout(r, 3000))])
+  await rm(data, { recursive: true, force: true })
 })
 
 async function connect() {

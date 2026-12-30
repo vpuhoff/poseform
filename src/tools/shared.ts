@@ -1,18 +1,69 @@
 // What the tool modules have in common: the studio, answers, files and camera angles.
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
-import { dirname, extname, resolve as absolute } from 'node:path'
+import { basename, dirname, extname, resolve as absolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { PoseformApp } from '../app.ts'
-import type { Control } from '../controls.ts'
+import { SEX, type Control } from '../controls.ts'
+import { installModel } from '../model-files.ts'
 import type { PoseFile } from '../parts.ts'
+import { Autosave, VersionStore, type Content, type Saved, type Sources } from '../versions.ts'
 import type { Page } from 'playwright'
 
-export const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
-
 /** Where the things in the studio came from. The studio is one for all connections, so this is too. */
-export const sources = { customDae: '', photoFiles: [] as string[], lastBlend: '' }
+export const sources: Sources = { customDae: '', customTextures: {}, photoFiles: [], lastBlend: '' }
+
+export const store = new VersionStore(absolute(process.env.POSEFORM_DATA || fileURLToPath(new URL('../../sessions', import.meta.url))))
+const autosave = new Autosave(store, () => sources)
+
+/** The pose a studio opened now will start with; nothing means the example. */
+export const lastPose = async () => autosave.last ?? (process.env.POSEFORM_RESTORE === '0' ? undefined : await store.last())
+
+export const content = (page: Page): Promise<Content> => page.evaluate(() => window.__poseform.content())
+
+/** Local time of a saved pose. */
+export const when = (at: string) => at ? new Date(at).toLocaleString('sv-SE') : 'время неизвестно'
+
+/**
+ * Puts a saved pose on the model as one step of the history; returns remarks for the agent.
+ * A model the user has on screen stays, the way load_state leaves it.
+ */
+export async function putSaved(page: Page, saved: Saved) {
+  const notes: string[] = [], custom = SEX.indexOf('custom')
+  const now = await content(page), defaults: Content['state'] = await page.evaluate(() => window.__poseform.defaults())
+  let available = !!now.model, middle = false
+  if (!available && saved.model) {
+    const { customDae, customTextures } = saved.sources
+    if (basename(customDae) !== saved.model) notes.push(`Модель ${saved.model} загружали в окне, путь к ней неизвестен. Загрузите её через load_model, поза останется.`)
+    else try {
+      await installModel(page, customDae, customTextures)
+      Object.assign(sources, { customDae, customTextures })
+      available = middle = true
+    } catch (e) { notes.push(`Модель ${customDae} не загрузилась: ${(e as Error).message}. Загрузите её через load_model, поза останется.`) }
+  }
+  // Controls that no longer exist are dropped, new ones keep their default.
+  const state = { ...defaults, ...Object.fromEntries(Object.entries(saved.state).filter(([id]) => id in defaults)) }
+  if (now.model && now.state.sex === custom) state.sex = custom
+  if (state.sex === custom && !available) state.sex = 0
+  await apply(page, state as Record<string, number | boolean>, saved.pose)
+  if (middle) await page.evaluate(() => window.__poseform.forgetPrevious())
+  return notes
+}
+
+export const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1', {
+  autosave,
+  async restore(page) {
+    const last = await lastPose()
+    if (!last) return ''
+    Object.assign(sources, structuredClone(last.saved.sources), { customDae: '', customTextures: {} }) // the model is set once it is loaded
+    const notes = await putSaved(page, last.saved)
+    const photos = sources.photoFiles
+    return [`восстановлена последняя поза, автоснимок ${last.id} (${when(last.saved.at)}). История начата заново: history undo ставит позу из примера.`, ...notes,
+      ...(photos.length ? [`Для compare_reference и доводки распознайте фото снова, load_reference с transfer: false: ${photos.join(', ')}`] : [])].join('\n')
+  },
+})
+
 
 export const getControls = (page: Page): Promise<Control[]> => page.evaluate(() => window.__poseform.controls())
 
@@ -62,7 +113,7 @@ export async function checkRegion(page: Page, id: string) {
 
 export interface Status { sex: number; model?: string; base: string; source?: { file?: string; photos?: { name: string; yaw?: number; pitch?: number }[] }; edits: number; undo: number; redo: number }
 
-export function baseOf({ base, source }: Status) {
+export function baseOf({ base, source }: Pick<Status, 'base' | 'source'>) {
   const photos = source?.photos?.map(p => p.name + (p.yaw === undefined ? '' : ` (yaw ${p.yaw}, pitch ${p.pitch})`)).join(', ')
   return 'Базовая поза: ' + ({ none: 'нет, модель в нейтральной стойке', sample: 'пример, с которым открывается студия', bones: 'готовые повороты костей из файла', window: 'фото, загруженное в окне приложения' }[base]
     ?? [source?.file && `файл ${source.file}`, photos && `фото ${photos}`].filter(Boolean).join('; ')) + '.'

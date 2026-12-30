@@ -130,6 +130,32 @@ window.__poseform = (() => {
     return { moved, canUndo: cursor > 0, canRedo: cursor < stack.length - 1 }
   }
 
+  /** What a snapshot on disk keeps. */
+  const content = () => clone({ state, pose, model: __models.nameOf(2) })
+
+  // Every step of the history, also undo and redo, ends in historyButtons(): tell the server about it.
+  // Called only after the server has put back the last pose, so that the example does not count as a change.
+  let watching = false
+  const nativeButtons = historyButtons
+  historyButtons = function () {
+    nativeButtons()
+    if (watching) window.__poseformChanged?.(content())
+  }
+
+  /** Two saved poses on the model that is on screen: their bones and a picture with a row for each. */
+  function compareVersions(list, shot) {
+    const before = snapshot(), { sex, texture, bones } = state
+    const show = v => { Object.assign(state, defaults, v.state, { sex, texture, bones }); pose = clone(v.pose); render() }
+    try {
+      const shown = list.map(v => {
+        show(v)
+        if (!drawData.every(Number.isFinite)) throw Error(`Поза ${v.title} даёт некорректную геометрию`)
+        return { state: { ...state }, bones: __pose.bones() }
+      })
+      return { shown, shot: capture({ ...shot, columns: shot.views.length, views: list.flatMap(v => shot.views.map(w => ({ ...w, label: `${v.title} · ${w.label}`, show: () => show(v) }))) }) }
+    } finally { Object.assign(state, before.state); pose = before.pose; render() }
+  }
+
   function capture(o) {
     const RADIANS = Math.PI / 180
     const el = $('scene'), saved = { camera: { ...camera }, bones: state.bones, texture: state.texture, tracked, mirror: state.mirror }
@@ -158,6 +184,7 @@ window.__poseform = (() => {
         tracked = { anchors: sides.map(s => (s ? s + '_' : '') + r.anchor), close }
       }
       o.views.forEach((v, i) => {
+        v.show?.()
         Object.assign(camera, { yaw: v.yaw * RADIANS, pitch: v.pitch * RADIANS, zoom: zoomBase * o.zoom, dx: 0, dy: 0, grid: o.grid })
         paint()
         const x = i % columns * o.width, y = Math.floor(i / columns) * o.height
@@ -327,6 +354,6 @@ window.__poseform = (() => {
     historyButtons()
   }
 
-  return { photos: () => remembered, limits, toeTip: __pose.toeTip, status, skeleton: skeletonNow, effects, controls, snapshot, apply, load, history, forgetPrevious, capture, exportGlb, exportJson, reference,
+  return { photos: () => remembered, limits, toeTip: __pose.toeTip, status, skeleton: skeletonNow, effects, controls, snapshot, content, watch: () => { watching = true }, compareVersions, apply, load, history, forgetPrevious, capture, exportGlb, exportJson, reference,
     defaults: () => clone(defaults), regions: () => regions.map(r => ({ id: r.id, title: r.title, group: r.group, paired: r.paired })) }
 })()

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { changed, SEX } from '../controls.ts'
 import { describeClashes, describeContact, describeEffects, describePose, describePoseCheck, ENDS, type Clash, type Effect, type GroundContact, type PoseCheck, type Skeleton } from '../report.ts'
-import { app, sources, getControls, text, json, checkTarget, write, type Status, baseOf, MALE_DAE, currentDae } from './shared.ts'
+import { app, lastPose, sources, when, getControls, text, json, checkTarget, write, type Status, baseOf, MALE_DAE, currentDae } from './shared.ts'
 
 const DOCS = {
   guide: { file: 'GUIDE.md', uri: 'poseform://docs/guide', title: 'Гайд Poseform MCP', description: 'Как правильно работать с MCP: цикл позы, фото, Blender и мод' },
@@ -50,7 +50,10 @@ export function registerInspect(server: McpServer) {
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async () => {
     const extra = pathLines()
-    if (!app.opened) return text(['Студия ещё не открыта. Она откроется при первом вызове другого инструмента, с позой из примера.', ...extra].join('\n'))
+    if (!app.opened) {
+      const last = await lastPose()
+      return text([`Студия ещё не открыта. Она откроется при первом вызове другого инструмента, ${last ? `с последней позой: автоснимок ${last.id} (${when(last.saved.at)})` : 'с позой из примера'}.`, ...extra].join('\n'))
+    }
     return app.run(async page => {
       const s: Status = await page.evaluate(() => window.__poseform.status())
       return text([`Модель: ${SEX[s.sex]}${s.model ? ` (${s.model})` : ' (встроенная)'}.`, baseOf(s), `Ручных правок: ${s.edits}.`, `История: отменить можно ${s.undo}, повторить ${s.redo}.`, ...pathLines(SEX[s.sex])].join('\n'))
