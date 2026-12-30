@@ -22,6 +22,8 @@ import type { Page } from 'playwright'
 /** Names of the places in contact.js. */
 const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'belly', 'chest', 'opposite_chest', 'thigh', 'neck_back', 'head_back', 'cheek', 'chin', 'forehead'] as const
 const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1')
+/** Where the things in the studio came from. The studio is one for all connections, so this is too. */
+const sources = { customDae: '', photoFiles: [] as string[], lastBlend: '' }
 const INSTRUCTIONS = `Управление Poseform — 3D-студией поз. Как правильно пользоваться сервером, читайте инструментом docs: без аргументов он отдаёт GUIDE.md. Порядок работы: docs → status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Касается ли стопа пола — check_contact, без рендера. Сломанные и перекрученные суставы и искажения лица ищет check_pose. Поставить ладонь на тело — place_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
 После load_reference сверяйте позу с фото: compare_reference показывает, evaluate_reference считает ошибку, refine_to_reference уменьшает её для руки или ноги, refine_face_to_reference подгоняет улыбку, брови, веки и взгляд. Если поза в студии другая, похожий ракурс текущей модели ищет match_view. Свою .dae загружает load_model. Позу на риг Sims 4 в .blend пишет export_blend; обратно load_blend и сразу рендер. keep у загрузки и apply_parts берут из файла только тело, кисти, голову или лицо. Вид как в CAS — render с cas: true, поза студии не меняется. Голову в градусах ставит set_head. Позу слева направо отражает flip_pose; повторный вызов возвращает исходную. Комплект для мода — export_mod; готовый CAS .package — export_sims4; набор Pose Player — export_pose_player. Состав .package смотрит inspect_package, проверку — check_package. Для сборки .blend из .dae нужен Blender 4.x (blender_45 или BLENDER_DAE).
@@ -191,21 +193,20 @@ function baseOf({ base, source }: Status) {
 }
 
 const MALE_DAE = fileURLToPath(new URL('../models/MortimerGoth/MortimerGoth.dae', import.meta.url))
-let customDae = '', photoFiles: string[] = [], lastBlend = ''
 
 function currentDae(sex?: string) {
-  if (sex === 'custom') return customDae
+  if (sex === 'custom') return sources.customDae
   if (sex === 'male') return MALE_DAE
-  return customDae
+  return sources.customDae
 }
 
 function pathLines(sex?: string) {
-  const dae = sex ? currentDae(sex) : customDae
+  const dae = sex ? currentDae(sex) : sources.customDae
   return [
     dae && `Модель DAE: ${dae}`,
     !sex && `Модель DAE (мужская): ${MALE_DAE}`,
-    photoFiles.length && `Фото: ${photoFiles.join(', ')}`,
-    lastBlend && `Blend: ${lastBlend}`,
+    sources.photoFiles.length && `Фото: ${sources.photoFiles.join(', ')}`,
+    sources.lastBlend && `Blend: ${sources.lastBlend}`,
   ].filter(Boolean) as string[]
 }
 
@@ -235,8 +236,8 @@ async function currentRig(page: Page, rig?: string) {
   }
   const sex = SEX[Number((await getControls(page)).find(c => c.id === 'sex')!.value)]
   if (sex === 'custom') {
-    if (!customDae) throw new Error('Своя модель загружена без пути. Передайте rig к .dae или .blend')
-    return customDae
+    if (!sources.customDae) throw new Error('Своя модель загружена без пути. Передайте rig к .dae или .blend')
+    return sources.customDae
   }
   if (sex === 'male') return MALE_DAE
   throw new Error('Для встроенной женской модели укажите rig или сначала загрузите .dae через load_model')
@@ -376,7 +377,7 @@ server.registerTool('load_blend', {
   const data = restore ? fileSchema.parse(flipPoseFile(parsed.data as PoseFile)) : parsed.data
   return app.run(async page => {
     const loaded = await applyPoseFile(page, file, data, true, keep)
-    lastBlend = file
+    sources.lastBlend = file
     const from = report ? [`арматура ${report.armature}`, report.action ? `Action ${report.action}` : 'текущая поза', `кадр ${report.frame}`, `костей ${report.bones}`, restore ? 'отражение: да' : 'отражение: нет'].join(', ') : ''
     const flipped = report?.pose_flipped ? '\nВ файле pose_flipped: в Blender поза показана как в CAS.' : ''
     const warn = report && report.axes_fit_error_cm > 2 ? `\nРиг заметно отличается от взрослого Sims 4 (${report.axes_fit_error_cm} см).` : ''
@@ -489,7 +490,7 @@ server.registerTool('apply_parts', {
   const { file, data, keepSex, note } = await readPosePath(path)
   const loaded = await applyPoseFile(page, file, data, keepSex, keepExcept(parts)) + note
   if (extname(file).toLowerCase() === '.blend') {
-    lastBlend = file
+    sources.lastBlend = file
     return withShot(loaded, await collage(page))
   }
   return text(loaded)
@@ -566,7 +567,7 @@ server.registerTool('load_model', {
   annotations: { destructiveHint: false, openWorldHint: false },
 }, ({ path, textures }) => app.run(async page => {
   const r = await installModel(page, path, textures)
-  customDae = r.file
+  sources.customDae = r.file
   return text([
     `Загружено: ${r.name}, рост ${r.height.toFixed(2)} м, вершин ${r.vertices}. Поза сохранена.`,
     `Части: ${r.meshes.map((m: { name: string }) => m.name).join(', ')}`,
@@ -615,7 +616,7 @@ server.registerTool('load_reference', {
   const { photos, transferred, joints }: { photos: Photo[]; transferred: boolean; joints?: number[][] } = await page.evaluate(([f, t, y]) => window.__poseform.reference(f, t, y ?? undefined), [files, transfer, yaws ?? null] as const)
   const report = photos.length === 1 && !yaws ? photos[0].message + (photos[0].recognised ? weakJoints(photos[0]) : '') : photos.map(describePhoto).join('\n')
   if (!photos.some(p => p.recognised)) throw new Error(`Поза не перенесена. ${report}`)
-  photoFiles = [path].flat().map(p => absolute(p))
+  sources.photoFiles = [path].flat().map(p => absolute(p))
   if (target) await write(target, JSON.stringify(photoPoints(photos, joints), null, 1))
   let face = ''
   if (transferred && fit_face && photos.some(p => p.expression)) {
@@ -907,7 +908,7 @@ server.registerTool('export_blend', {
   const source = await currentRig(page, rig)
   const pose = await page.evaluate(() => window.__poseform.exportJson()) as string
   const report = await writeBlend(pose, { rig: source, out: file, name: action })
-  lastBlend = file
+  sources.lastBlend = file
   return text([`Сохранено: ${file}`, `Риг: ${source}`, `Action: ${report.action}`, `Костей ${report.bones}`,
     `Ошибка суставов до ${report.worst_cm.toFixed(2)} см${report.worst_cm > 1 ? ': это много, проверьте, что риг взрослый Sims 4' : ''}`].join('\n'))
 }))
@@ -963,14 +964,14 @@ server.registerTool('export_mod', {
   try {
     const rig = await currentRig(page)
     const report = await writeBlend(pose, { rig, out: files.blend, name })
-    lastBlend = files.blend
+    sources.lastBlend = files.blend
     blend = { path: files.blend, rig, bones: report.bones, worst_cm: report.worst_cm }
   } catch (e) {
     blend = { skipped: (e as Error).message }
   }
   const manifest = {
     model: { sex, name: model.model ?? null, dae: currentDae(sex) || null },
-    photos: photoFiles,
+    photos: sources.photoFiles,
     pose: files.pose,
     clip: files.clip,
     clipheader: files.header,

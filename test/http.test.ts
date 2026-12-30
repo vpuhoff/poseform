@@ -55,3 +55,19 @@ test('streamable http keeps the studio after a client disconnects', async () => 
   assert.match(String((guide.content as { text: string }[])[0].text), /Как работать с Poseform MCP/)
   await second.close()
 })
+
+test('a new connection still knows the model file of the open studio', async () => {
+  const dae = fileURLToPath(new URL('../models/MortimerGoth/MortimerGoth.dae', import.meta.url))
+  const first = await connect()
+  const loaded = await first.callTool({ name: 'load_model', arguments: { path: dae } })
+  assert.ok(!loaded.isError, JSON.stringify(loaded.content))
+  const status = async (client: Client) => String(((await client.callTool({ name: 'status', arguments: {} })).content as { text: string }[])[0].text)
+  const before = await status(first)
+  await first.close()
+
+  const second = await connect(), after = await status(second)
+  await second.close()
+  assert.match(after, /Модель: custom/)
+  assert.ok(after.includes(`Модель DAE: ${dae}`), after)
+  assert.equal(after, before)
+})
