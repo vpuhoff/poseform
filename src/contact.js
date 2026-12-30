@@ -2,7 +2,7 @@
 // A classic script injected after bridge.js; it adds its functions to window.__poseform.
 Object.assign(window.__poseform, (() => {
   const CM = 100, FINGERS = digits.join('|')
-  const HAND = new RegExp(`^[LR]_(Hand|(${FINGERS})\\d)`), FOREARM = /^[LR]_Forearm/, ARM = new RegExp(`^[LR]_(UpperArm|Forearm|Hand|(${FINGERS})\\d)`), LEG = /^[LR]_(Thigh|Calf|Foot|Toe)/, SHIN = /^[LR]_(Calf|Foot|Toe)/
+  const HAND = new RegExp(`^[LR]_(Hand|(${FINGERS})\\d)`), FOREARM = /^[LR]_Forearm/, ARM = new RegExp(`^[LR]_(UpperArm|Forearm|Hand|(${FINGERS})\\d)`), LEG = /^[LR]_(Thigh|Calf|Foot|Toe)/, THIGH = /^[LR]_Thigh/, SHIN = /^[LR]_(Calf|Foot|Toe)/
   const THIN = /hair|earring|necklace|nail|lash|glasses|hat/i // loose shells, not a volume
 
   let cache = {}
@@ -100,7 +100,9 @@ Object.assign(window.__poseform, (() => {
 
   const PAIRS = ['L', 'R'].flatMap(s => {
     const own = r => b => b.startsWith(s + '_') && r.test(b), other = r => b => !b.startsWith(s + '_') && r.test(b)
-    return [[s + ' кисть', own(HAND), body, 'тело или одежда'], [s + ' предплечье', own(FOREARM), body, 'тело или одежда'], [s + ' кисть', own(HAND), other(ARM), 'другая рука'], ...(s === 'L' ? [['L голень и стопа', own(SHIN), other(LEG), 'другая нога']] : [])]
+    return [[s + ' кисть', own(HAND), body, 'тело или одежда'], [s + ' предплечье', own(FOREARM), body, 'тело или одежда'], [s + ' кисть', own(HAND), other(ARM), 'другая рука'],
+      // A shin deep inside a thigh leaves no vertex of the thigh in it, so both shins are looked at.
+      ...(s === 'L' ? [['L голень и стопа', own(SHIN), other(LEG), 'другая нога'], ['L бедро', own(THIGH), other(LEG), 'другая нога']] : [['R голень и стопа', own(SHIN), other(THIGH), 'другая нога']])]
   })
 
   // To the model's left, up, forward.
@@ -115,16 +117,19 @@ Object.assign(window.__poseform, (() => {
     return null
   }
 
-  /** Parts that are inside others: how much of the part, how deep and, if asked, which way is out. */
+  /** Thighs are soft and press flat against each other: in a pose from a photo they overlap by 1.5 cm. */
+  const SOFT = 2
+  /** Parts that are inside others: how much of the part, how deep and, if asked, which way is out. only: one arm. */
   function intersections(only, exits = true) {
     const m = mesh(), out = []
     for (const [part, moving, obstacle, into] of PAIRS) {
-      if (only && !part.startsWith(only + ' ')) continue
+      if (only && !new RegExp(`^${only} (кисть|предплечье)`).test(part)) continue
       const all = m.vertices(moving), points = all.filter((_, i) => i % Math.ceil(all.length / 260) === 0), triangles = m.triangles(obstacle), within = insideOf(triangles), found = points.filter(i => within(at(i)))
       if (!found.length) continue
       const distance = distanceTo(triangles), deepest = found.map(i => ({ i, distance: distance(at(i)) })).reduce((a, b) => b.distance > a.distance ? b : a), near = nearest(at(deepest.i), m.vertices(obstacle)).i
-      const size = { share: found.length / points.length, depth: deepest.distance * CM }
-      out.push({ part, into, near: m.bone[near], ...size, matters: matters(size), way: exits && size.depth >= .7 ? wayOut(all, within) : null })
+      const soft = part.endsWith('бедро'), size = { share: found.length / points.length, depth: deepest.distance * CM }
+      if (soft && (size.depth < SOFT || !matters(size))) continue // a little of a skirt is inside the other leg at every step
+      out.push({ part, into, near: m.bone[near], ...size, matters: matters(size) && (!soft || size.depth >= SOFT * 1.5), way: exits && size.depth >= .7 ? wayOut(all, within) : null })
     }
     return out
   }
@@ -154,10 +159,13 @@ Object.assign(window.__poseform, (() => {
   const joint = name => sub(B[name].pos, [0, ground, 0])
   const angleBetween = (a, b) => Math.acos(clamp(dot(unit(a), unit(b)), -1, 1)) / RAD
 
+  /** To get the hand behind the head a person raises the shoulder too. */
+  const HIGH = new Set(['neck_back', 'head_back'])
+
   /** The controls of an arm and where its joints are. */
-  function armOf(side) {
+  function armOf(side, collar = false) {
     const own = n => side + '_' + n, floor = ground, rest = (a, b) => unit(sub(B[own(b)].rest, B[own(a)].rest))
-    const ids = ['arm_lift', 'arm_forward', 'arm_roll', 'elbow_bend', 'elbow_twist', 'palm_bend', 'palm_side'].map(k => k.replace('_', `_${side}_`))
+    const ids = ['arm_lift', 'arm_forward', 'arm_roll', 'elbow_bend', 'elbow_twist', 'palm_bend', 'palm_side', ...(collar ? ['collar_lift', 'collar_forward'] : [])].map(k => k.replace('_', `_${side}_`))
     return { ids, limits: __poseform.limits(ids), start: ids.map(id => state[id]), set: v => ids.forEach((id, i) => { state[id] = v[i] }), pos: name => sub(B[own(name)].pos, [0, floor, 0]),
       palmRest: mul(unit(cross(rest('Hand', 'Mid0'), rest('Pinky0', 'Index0'))), side === 'L' ? 1 : -1) }
   }
@@ -193,7 +201,7 @@ Object.assign(window.__poseform, (() => {
     }
 
     const clearance = clearanceFrom(point, body)
-    const { ids, limits, start, set, pos, palmRest } = armOf(side), wholeModel = model
+    const { ids, limits, start, set, pos, palmRest } = armOf(side, HIGH.has(target)), wholeModel = model, strain = __poseform.armStrain(side)
     function arm() {
       const hand = pos('Hand'), palmWay = rotate(B[own('Hand')].q, palmRest), middle = mix(hand, pos('Mid0'), .6)
       return { hand, palmWay, touch: add(middle, mul(palmWay, palm === 'out' ? -.013 : .013)) }
@@ -203,8 +211,9 @@ Object.assign(window.__poseform, (() => {
       set(v); solve()
       const { hand, palmWay, touch } = arm(), elbow = pos('Forearm'), shoulder = pos('UpperArm'), r = mul(sub(touch, add(point, mul(normal, .004 + spare / 2))), CM)
       if (palm !== 'keep') r.push(...mul(palm === 'out' ? sub(palmWay, normal) : add(palmWay, normal), 5))
-      for (const [p, room] of [[elbow, .05], [mix(elbow, hand, .5), .045], [hand, .025], [pos('Mid0'), .012], [pos('Mid2'), .01], [pos('Index2'), .01], [pos('Pinky2'), .01], [pos('Thumb2'), .008]]) r.push(Math.max(0, room + spare - clearance(p)) * CM * .8)
+      for (const [p, room] of [[elbow, .05], [mix(elbow, hand, .5), .045], [hand, .025], [pos('Mid0'), .012], [pos('Mid2'), .01], [pos('Index2'), .01], [pos('Pinky2'), .01], [pos('Thumb2'), .008]]) r.push(Math.max(0, room + spare - clearance(p)) * CM * (HIGH.has(target) ? 1.6 : .8))
       r.push(Math.max(0, angleBetween(sub(elbow, shoulder), sub(hand, elbow)) - 140) * .3, Math.max(0, angleBetween(sub(hand, elbow), sub(pos('Mid0'), hand)) - 60) * .2)
+      r.push(...strain().map(over => over * .3)) // a joint past its limit is worse than a palm that lies a little askew
       v.forEach((x, i) => r.push((x - start[i]) * .02))
       return r
     }
@@ -216,12 +225,12 @@ Object.assign(window.__poseform, (() => {
     const judge = list => list.map(t => {
       set(t.v); drawData = solve()
       const { touch } = arm(), miss = Math.hypot(...sub(touch, add(point, mul(normal, .004)))) * CM
-      return { ...t, score: miss ** 2 + t.c / 2 + intersections(side, false).reduce((a, h) => a + h.share * h.depth * 25, 0) }
+      return { ...t, score: miss ** 2 + t.c / 2 + intersections(side, false).reduce((a, h) => a + h.share * h.depth * 25 + (matters(h) ? 3 : 0), 0) + strain().reduce((a, over) => a + over * .5, 0) }
     }).sort((a, b) => a.score - b.score)
-    const shifts = [[0, 0, 0, 0], [0, -50, 0, 40], [0, 50, 0, 60], [40, 0, 0, 60], [40, -50, 60, 70], [40, -50, -60, 70], [30, 60, 60, 80], [30, 60, -60, 80]]
+    const shifts = [[0, 0, 0, 0], [0, -50, 0, 40], [0, 50, 0, 60], [40, 0, 0, 60], [40, -50, 60, 70], [40, -50, -60, 70], [30, 60, 60, 80], [30, 60, -60, 80], ...(/_back$/.test(target) && !HIGH.has(target) ? [[-90, -50, -35, 95, -60]] : [])] // the last one is already behind the back
     const tries = search(shifts.map(d => start.map((x, i) => clamp(x + (d[i] ?? 0), ...limits[i]))))
     let judged = judge(tries.filter((t, i) => i < 3 && t.c < tries[0].c * 3 + 20))
-    for (spare of [.01, .02]) {
+    for (spare of [.01, .02, .035]) {
       if (judged[0].score - judged[0].c / 2 < 3) break
       judged = [...judged, ...judge(search([judged[0].v]))].sort((a, b) => a.score - b.score)
     }

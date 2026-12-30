@@ -87,9 +87,9 @@ export interface PoseIssue {
   weight: string; fix: { id: string; value: number } | null; face?: boolean; unit?: '°' | 'мм'
 }
 export interface PoseCheck { found: PoseIssue[]; checked: number; part?: 'all' | 'body' | 'face'; faceChecked?: number; view?: { yaw: number; pitch: number }; scattered?: boolean }
-const PARTS_RU: Record<string, string> = { Spine0: 'поясница', Spine1: 'спина', Spine2: 'грудь', Neck: 'шея', Head: 'голова', Gaze: 'голова вместе с шеей', Clavicle: 'ключица', UpperArm: 'плечо', Shoulder: 'дельта и подмышка', Forearm: 'локоть', Hand: 'запястье', Thigh: 'бедро', Calf: 'колено', Foot: 'лодыжка',
-  Finger0: 'основание пальца', Finger1: 'средний сустав пальца', Finger2: 'кончик пальца' }
-const HINGES = ['Forearm', 'Calf', 'Finger1', 'Finger2']
+const PARTS_RU: Record<string, string> = { Spine0: 'поясница', Spine1: 'спина', Spine2: 'грудь', Neck: 'шея', Head: 'голова', Gaze: 'голова вместе с шеей', Clavicle: 'ключица', UpperArm: 'плечо', Shoulder: 'дельта и подмышка', Reach: 'плечо', Forearm: 'локоть', Hand: 'запястье', Thigh: 'бедро', Calf: 'колено', Foot: 'лодыжка',
+  Thumb0: 'основание большого пальца', Thumb1: 'средний сустав большого пальца', Thumb2: 'кончик большого пальца', Finger0: 'основание пальца', Finger1: 'средний сустав пальца', Finger2: 'кончик пальца' }
+const HINGES = ['Forearm', 'Calf', 'Finger1', 'Finger2', 'Thumb1', 'Thumb2']
 const FACE_RU: Record<string, string> = { Jaw: 'челюсть', Eye: 'глаз', Eyes: 'оба глаза', UpLid: 'верхнее веко', LoLid: 'нижнее веко', Lids: 'оба века', Brow: 'бровь',
   InBrow: 'внутренний край брови', MidBrow: 'середина брови', OutBrow: 'внешний край брови', Cheek: 'щека', Squint: 'скула под глазом', NoseTip: 'кончик носа', Nostril: 'ноздря',
   Mouth: 'уголок рта', UpLip: 'верхняя губа', LoLip: 'нижняя губа', SideUpLip: 'бок верхней губы', SideLoLip: 'бок нижней губы', Lips: 'губы',
@@ -123,7 +123,7 @@ function faceLine(f: PoseIssue, scattered = false) {
 /** Bends, twists and shifts of one joint or face bone in a line, with the control that puts it right. */
 function issueLine(f: PoseIssue, scattered = false) {
   const { kind, axis, value, least } = f
-  const what = axis === 'twist' ? 'скрутка вокруг кости' : axis === 'side' ? (HINGES.includes(kind) ? 'сгиб вбок' : 'отклонение вбок')
+  const what = axis === 'back' ? 'рука уведена назад' : axis === 'twist' ? 'скрутка вокруг кости' : axis === 'side' ? (HINGES.includes(kind) ? 'сгиб вбок' : 'отклонение вбок')
     : value < least && HINGES.includes(kind) ? 'выгнут в обратную сторону' : 'сгиб'
   return f.face ? faceLine(f, scattered) : `${f.bone} (${PARTS_RU[f.kind]}): ${what} ${Math.round(f.value)}°, норма ${f.least}..${f.most}°. ${f.fix ? `Вернёт в норму ${f.fix.id}: ${f.fix.value}` : `Одним регулятором не исправить; ближе к исходной позе — уменьшить ${f.weight}`}`
 }
@@ -178,9 +178,9 @@ export function describeQuality(parts: PoseParts) {
     `valid: ${valid}. ${problems.length ? '' : 'Проблем не найдено.'}`.trim(),
     ...list('error', 'Ошибки'), ...list('warning', 'Предупреждения, проверьте рендером'),
     ...poseTips(pose),
-    ...(problems.some(p => p.about === 'clash' && p.clash.matters && !p.clash.part.includes('голень')) ? ['Кисти и предплечья выводит из тела resolve_intersections: вызывайте его последним, после правки суставов.'] : []),
+    ...(problems.some(p => p.about === 'clash' && p.clash.matters && /кисть|предплечье/.test(p.clash.part)) ? ['Кисти и предплечья выводит из тела resolve_intersections: вызывайте его последним, после правки суставов.'] : []),
     `Опора стоп: ${contact.feet.map(foot).join('; ')}.`,
-    `Проверено: суставов ${pose.checked}, костей лица ${pose.faceChecked ?? 0}, пересечения рук и голеней, опора стоп. Равновесие, сходство с фото и замысел не проверяются: смотрите рендер.`,
+    `Проверено: суставов ${pose.checked}, костей лица ${pose.faceChecked ?? 0}, пересечения рук и ног, опора стоп. Равновесие, сходство с фото и замысел не проверяются: смотрите рендер.`,
   ].join('\n')
 }
 

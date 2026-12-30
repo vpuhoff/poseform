@@ -219,6 +219,18 @@ test('hands taken without the arms keep their bend at the wrist', () => {
   }
 })
 
+test('place_hand puts a hand behind the back and the head without breaking the arm', () => {
+  for (const [side, target] of [['L', 'lower_back'], ['R', 'lower_back'], ['L', 'upper_back'], ['R', 'head_back']] as const) {
+    core.reset()
+    core.set(CLEAN)
+    const { miss, changed } = core.placeHand(side, target), { valid, problems } = core.evaluatePose()
+    assert.ok(miss < 3, `${side} ${target}: ${miss}`)
+    assert.ok(valid, `${side} ${target}: ${JSON.stringify(problems)}`)
+    // Only the way behind the head needs the collarbone.
+    assert.ok(Object.keys(changed).every(id => new RegExp(`^(arm|elbow|palm${target === 'head_back' ? '|collar' : ''})_${side}_`).test(id)), Object.keys(changed).join())
+  }
+})
+
 test('press_hand lays a hovering hand on the body with a small change of that arm', () => {
   core.set({ ...CLEAN, arm_R_lift: -35 })
   const start = core.state(), r = core.pressHand('R')

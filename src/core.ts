@@ -33,6 +33,7 @@ const ACCESS = `({
   checkPose: (all, part) => __poseform.checkPose(all, part),
   footContact: () => __poseform.footContact(),
   intersections: () => __poseform.intersections(),
+  placeHand: (side, target, palm) => __poseform.placeHand(side, target, palm),
   pressHand: (side, reach) => __poseform.pressHand(side, reach),
 })`
 
@@ -137,6 +138,8 @@ export async function createCore() {
       const app = pose()
       return evaluatePose(structuredClone({ pose: app.checkPose(false, 'all'), clashes: app.intersections(), contact: app.footContact() }))
     },
+    /** Puts a hand on a place of the body, as place_hand does; changes the controls of this arm. */
+    placeHand: (side: 'L' | 'R', target: string, palm: 'in' | 'out' | 'keep' = 'in'): any => structuredClone(pose().placeHand(side, target, palm)),
     /** Brings a hand that is almost there onto the body; changes the controls of this arm. Gaps are in centimetres. */
     pressHand: (side: 'L' | 'R', reach = 5): any => structuredClone(pose().pressHand(side, reach)),
   }
