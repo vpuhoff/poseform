@@ -3,6 +3,7 @@ import { createContext, runInContext } from 'node:vm'
 import { z } from 'zod'
 import type { PoseFile } from './parts.ts'
 import { fileSchema, poseSchema } from './pose-file.ts'
+import { evaluatePose } from './report.ts'
 
 // The studio's own scripts that need no page, in the order of Poseform.html and app.ts.
 const STUDIO = ['../app/js/math.js', '../app/js/model.js', '../app/js/solve.js', '../app/js/controls.js']
@@ -131,6 +132,11 @@ export async function createCore() {
     checkPose: (all = false, part: 'all' | 'body' | 'face' = 'all'): any => structuredClone(pose().checkPose(all, part)),
     footContact: (): any => structuredClone(pose().footContact()),
     intersections: (): any => structuredClone(pose().intersections()),
+    /** The three checks above as one list of problems; valid is false if any of them is an error. */
+    evaluatePose() {
+      const app = pose()
+      return evaluatePose(structuredClone({ pose: app.checkPose(false, 'all'), clashes: app.intersections(), contact: app.footContact() }))
+    },
     /** Brings a hand that is almost there onto the body; changes the controls of this arm. Gaps are in centimetres. */
     pressHand: (side: 'L' | 'R', reach = 5): any => structuredClone(pose().pressHand(side, reach)),
   }

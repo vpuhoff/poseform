@@ -123,7 +123,8 @@ Object.assign(window.__poseform, (() => {
       const all = m.vertices(moving), points = all.filter((_, i) => i % Math.ceil(all.length / 260) === 0), triangles = m.triangles(obstacle), within = insideOf(triangles), found = points.filter(i => within(at(i)))
       if (!found.length) continue
       const distance = distanceTo(triangles), deepest = found.map(i => ({ i, distance: distance(at(i)) })).reduce((a, b) => b.distance > a.distance ? b : a), near = nearest(at(deepest.i), m.vertices(obstacle)).i
-      out.push({ part, into, near: m.bone[near], share: found.length / points.length, depth: deepest.distance * CM, way: exits && deepest.distance * CM >= .7 ? wayOut(all, within) : null })
+      const size = { share: found.length / points.length, depth: deepest.distance * CM }
+      out.push({ part, into, near: m.bone[near], ...size, matters: matters(size), way: exits && size.depth >= .7 ? wayOut(all, within) : null })
     }
     return out
   }

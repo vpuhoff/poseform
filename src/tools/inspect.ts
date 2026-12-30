@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { changed, SEX } from '../controls.ts'
-import { describeClashes, describeContact, describeEffects, describePose, describePoseCheck, ENDS, type Clash, type Effect, type GroundContact, type PoseCheck, type Skeleton } from '../report.ts'
+import { describeClashes, describeContact, describeEffects, describePose, describePoseCheck, describeQuality, ENDS, type Clash, type Effect, type GroundContact, type PoseCheck, type PoseParts, type Skeleton } from '../report.ts'
 import { app, lastPose, sources, when, getControls, text, json, checkTarget, write, type Status, baseOf, MALE_DAE, currentDae } from './shared.ts'
 
 const DOCS = {
@@ -86,6 +86,15 @@ export function registerInspect(server: McpServer) {
     if (file) await write(file, await page.evaluate(() => window.__poseform.exportJson()))
     return text(`Изменено: ${json(changed(await getControls(page)))}${file ? `\nСохранено: ${file}` : ''}`)
   }))
+
+  server.registerTool('evaluate_pose', {
+    title: 'Сводная проверка позы',
+    description: 'За один вызов выполняет check_pose, check_intersections и check_contact. Первая строка — valid: false, если есть хотя бы одна ошибка: сломанный сустав, искажение лица или заметное пересечение. Дальше ошибки и предупреждения в том порядке, в котором их исправлять, с регуляторами. Стопа в воздухе сама по себе не ошибка, предупреждение будет, только если она висит не выше 2 см над полом. Общего балла нет. Равновесие и сходство с фото не проверяет. Рендер не нужен, поза не меняется. Вызывайте после крупных правок и перед экспортом.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, () => app.run(async page => text(describeQuality(await page.evaluate(() => {
+    const studio = window.__poseform
+    return { pose: studio.checkPose(false, 'all'), clashes: studio.intersections(), contact: studio.footContact() }
+  }) as PoseParts))))
 
   server.registerTool('check_contact', {
     title: 'Касание стоп пола',

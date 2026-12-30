@@ -73,11 +73,13 @@ export function describeContact({ feet, floor, support, height, hints }: GroundC
   ].join('\n')
 }
 
-export interface Clash { part: string; into: string; near: string; share: number; depth: number; way: V | null }
+/** matters: resolve_intersections would move the arm for it. */
+export interface Clash { part: string; into: string; near: string; share: number; depth: number; matters: boolean; way: V | null }
+const clashLine = (c: Clash) => `${c.part} → ${c.into} (у ${c.near}): внутри ${Math.round(c.share * 100)}%, глубина до ${c.depth.toFixed(1)} см, ${c.way ? `освободится, если сдвинуть: ${shift(c.way)} см` : 'простым сдвигом до 16 см не освободить'}`
 export function describeClashes(list: Clash[]) {
   const real = list.filter(c => c.depth >= .7)
   if (!real.length) return list.length ? 'Пересечений нет, есть только касания до 0,7 см.' : 'Пересечений нет.'
-  return ['Пересечения:', ...real.map(c => `${c.part} → ${c.into} (у ${c.near}): внутри ${Math.round(c.share * 100)}%, глубина до ${c.depth.toFixed(1)} см, ${c.way ? `освободится, если сдвинуть: ${shift(c.way)} см` : 'простым сдвигом до 16 см не освободить'}`)].join('\n')
+  return ['Пересечения:', ...real.map(clashLine)].join('\n')
 }
 
 export interface PoseIssue {
@@ -118,22 +120,68 @@ function faceLine(f: PoseIssue, scattered = false) {
     : 'Регулятором не исправить: искажение записано в костях файла. Возьмите лицо из другого файла через apply_parts с parts: ["face"] или поправьте кость в исходнике'
   return `${f.bone} (${FACE_RU[f.kind]}): ${faceMove(f)} ${Math.round(f.value)}${u}, норма ${f.least}..${f.most}${u}.${advice && ' ' + advice}`
 }
-export function describePoseCheck({ found, checked, part = 'all', faceChecked, view, scattered }: PoseCheck) {
-  const faceCount = faceChecked === undefined ? '' : ` и ${faceChecked} костей лица`
-  if (!found.length) return part === 'face' ? `Искажений лица нет, проверено ${faceChecked} костей лица, шея и голова. Мимика в пределах нормы, но на сходство с фото это не указывает.`
-    : `Сломанных и перекрученных суставов нет, проверено ${checked}${faceCount}. Углы в пределах нормы, но на естественность всей позы это не указывает.`
-  const what = ({ kind, axis, value, least }: PoseIssue) => axis === 'twist' ? 'скрутка вокруг кости' : axis === 'side' ? (HINGES.includes(kind) ? 'сгиб вбок' : 'отклонение вбок')
+/** Bends, twists and shifts of one joint or face bone in a line, with the control that puts it right. */
+function issueLine(f: PoseIssue, scattered = false) {
+  const { kind, axis, value, least } = f
+  const what = axis === 'twist' ? 'скрутка вокруг кости' : axis === 'side' ? (HINGES.includes(kind) ? 'сгиб вбок' : 'отклонение вбок')
     : value < least && HINGES.includes(kind) ? 'выгнут в обратную сторону' : 'сгиб'
-  const line = (f: PoseIssue) => f.face ? faceLine(f, scattered) : `${f.bone} (${PARTS_RU[f.kind]}): ${what(f)} ${Math.round(f.value)}°, норма ${f.least}..${f.most}°. ${f.fix ? `Вернёт в норму ${f.fix.id}: ${f.fix.value}` : `Одним регулятором не исправить; ближе к исходной позе — уменьшить ${f.weight}`}`
-  const broken = found.filter(f => f.broken), odd = found.filter(f => !f.broken), lines: string[] = []
-  if (broken.length) lines.push(`Сломано (${broken.length}):`, ...broken.map(line))
-  if (odd.length) lines.push(`На границе нормы (${odd.length}), проверьте рендером:`, ...odd.map(line))
+  return f.face ? faceLine(f, scattered) : `${f.bone} (${PARTS_RU[f.kind]}): ${what} ${Math.round(f.value)}°, норма ${f.least}..${f.most}°. ${f.fix ? `Вернёт в норму ${f.fix.id}: ${f.fix.value}` : `Одним регулятором не исправить; ближе к исходной позе — уменьшить ${f.weight}`}`
+}
+/** Advice that belongs to the whole list of issues, not to one line. */
+function poseTips({ found, view, scattered }: Pick<PoseCheck, 'found' | 'view' | 'scattered'>) {
+  const lines: string[] = []
   if (found.some(f => f.kind === 'Calf' && f.axis === 'side')) lines.push('Колено сгибается только вперёд-назад. Если нога развёрнута наружу, поворачивать нужно бедро (thigh_*_twist), а не гнуть колено вбок.')
   if (found.some(f => f.kind === 'Shoulder')) lines.push('Плечо скручено, а ShoulderTwist почти не снимает скрутку, поэтому сетку пережимает у подмышки. Регулятора у ShoulderTwist нет: уменьшите arm_*_roll и верните кисть на место локтем (elbow_*) или поверните ShoulderTwist в .blend в обратную сторону.')
   if (found.some(f => f.kind === 'Gaze')) lines.push('Наклон или поворот поделён между шеей и головой, и вместе он слишком велик. На портретах распознавание иногда ошибается с положением корпуса: проверьте тело целиком.')
   if (scattered) lines.push('Много костей лица сдвинуто сразу: обычно так бывает, когда лицо в файле записано от другой головы или другого рига. Сбросить сдвиги — face: 0; взять другое лицо — apply_parts с parts: ["face"].')
   if (view && found.some(f => f.face)) lines.push(`Лицо анфас: render с focus { region: "head" } и views [{ yaw: ${view.yaw}, pitch: ${view.pitch} }].`)
+  return lines
+}
+export function describePoseCheck({ found, checked, part = 'all', faceChecked, view, scattered }: PoseCheck) {
+  const faceCount = faceChecked === undefined ? '' : ` и ${faceChecked} костей лица`
+  if (!found.length) return part === 'face' ? `Искажений лица нет, проверено ${faceChecked} костей лица, шея и голова. Мимика в пределах нормы, но на сходство с фото это не указывает.`
+    : `Сломанных и перекрученных суставов нет, проверено ${checked}${faceCount}. Углы в пределах нормы, но на естественность всей позы это не указывает.`
+  const line = (f: PoseIssue) => issueLine(f, scattered)
+  const broken = found.filter(f => f.broken), odd = found.filter(f => !f.broken), lines: string[] = []
+  if (broken.length) lines.push(`Сломано (${broken.length}):`, ...broken.map(line))
+  if (odd.length) lines.push(`На границе нормы (${odd.length}), проверьте рендером:`, ...odd.map(line))
+  lines.push(...poseTips({ found, view, scattered }))
   return [...lines, `Проверено суставов: ${checked}${faceChecked === undefined ? '' : `, костей лица: ${faceChecked}`}. Подсказки считаны по одной: после правки проверьте снова.`].join('\n')
+}
+
+export interface PoseParts { pose: PoseCheck; clashes: Clash[]; contact: GroundContact }
+export type Problem = { severity: 'error' | 'warning' } & ({ about: 'joint'; issue: PoseIssue } | { about: 'clash'; clash: Clash } | { about: 'foot'; foot: FootContact })
+/** A foot this close to the floor, in centimetres, was most likely meant to stand on it. */
+const HOVER = 2
+/**
+ * All the checks as one list: errors before warnings, then in the order to fix them, joints before intersections, the worst first.
+ * There is no total score on purpose: a broken wrist must not be made up for by well placed feet.
+ */
+export function evaluatePose({ pose, clashes, contact }: PoseParts): { valid: boolean; problems: Problem[] } {
+  const problems: Problem[] = [
+    ...pose.found.map(issue => ({ severity: issue.broken ? 'error' as const : 'warning' as const, about: 'joint' as const, issue })),
+    ...clashes.filter(c => c.depth >= .7).sort((a, b) => b.share * b.depth - a.share * a.depth)
+      .map(clash => ({ severity: clash.matters ? 'error' as const : 'warning' as const, about: 'clash' as const, clash })),
+    ...contact.feet.filter(f => f.verts && !f.touch && f.gap <= HOVER).map(foot => ({ severity: 'warning' as const, about: 'foot' as const, foot })),
+  ]
+  const errors = problems.filter(p => p.severity === 'error')
+  return { valid: !errors.length, problems: [...errors, ...problems.filter(p => p.severity === 'warning')] }
+}
+
+export function describeQuality(parts: PoseParts) {
+  const { pose, contact } = parts, { valid, problems } = evaluatePose(parts)
+  const line = (p: Problem) => p.about === 'joint' ? issueLine(p.issue, pose.scattered) : p.about === 'clash' ? clashLine(p.clash)
+    : `${p.foot.side}_Foot: стопа висит в ${p.foot.gap.toFixed(1)} см над полом. Если она должна стоять, опустите её и проверьте check_contact`
+  const list = (severity: Problem['severity'], title: string) => { const own = problems.filter(p => p.severity === severity); return own.length ? [`${title} (${own.length}):`, ...own.map(line)] : [] }
+  const foot = (f: FootContact) => `${f.side} ${!f.verts ? 'без сетки' : f.touch ? STANCE[f.stance] : `в воздухе, ${f.gap.toFixed(1)} см`}`
+  return [
+    `valid: ${valid}. ${problems.length ? '' : 'Проблем не найдено.'}`.trim(),
+    ...list('error', 'Ошибки'), ...list('warning', 'Предупреждения, проверьте рендером'),
+    ...poseTips(pose),
+    ...(problems.some(p => p.about === 'clash' && p.clash.matters && !p.clash.part.includes('голень')) ? ['Кисти и предплечья выводит из тела resolve_intersections: вызывайте его последним, после правки суставов.'] : []),
+    `Опора стоп: ${contact.feet.map(foot).join('; ')}.`,
+    `Проверено: суставов ${pose.checked}, костей лица ${pose.faceChecked ?? 0}, пересечения рук и голеней, опора стоп. Равновесие, сходство с фото и замысел не проверяются: смотрите рендер.`,
+  ].join('\n')
 }
 
 export interface Pressed { side: string; back: boolean; before: Record<string, number>; after: Record<string, number>; moved: number; turned: number[]; changed: Record<string, number>; clash: Clash[] }

@@ -271,6 +271,16 @@ test('check_intersections sees a hand inside the body', async () => {
   await ok('history', { action: 'undo' })
 })
 
+test('evaluate_pose gives a verdict, the fixes and changes nothing', async () => {
+  await ok('reset_controls', { include_general: true }); await ok('set_controls', { values: { body: 0, hands: 0, face: 0 } })
+  assert.match((await ok('evaluate_pose')).text, /^valid: true\. Проблем не найдено\.\nОпора стоп: L подошва; R подошва\./)
+  await ok('set_controls', { values: { arm_R_lift: -45, knee_L_bend: -40 } })
+  const pose = (await ok('get_pose')).text, { text } = await ok('evaluate_pose')
+  assert.match(text, /^valid: false\.\nОшибки \(\d\):\nL_Calf .*knee_L_bend: -?\d+[^]*R кисть → тело или одежда[^]*resolve_intersections/)
+  assert.equal((await ok('get_pose')).text, pose)
+  await ok('reset_controls', { include_general: true })
+})
+
 test('resolve_intersections frees the hand with a small change of one arm', async () => {
   await ok('set_controls', { values: { body: 0, hands: 0, face: 0, arm_R_lift: -45 } })
   const start = await state(), { text } = await ok('resolve_intersections')

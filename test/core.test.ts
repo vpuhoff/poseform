@@ -117,6 +117,31 @@ test('footContact tells a standing foot from a raised one', () => {
   assert.deepEqual(core.footContact().feet.map((f: any) => f.stance), ['air', 'sole'])
 })
 
+test('evaluatePose puts all the checks in one list, errors first, and changes nothing', () => {
+  assert.deepEqual(core.evaluatePose(), { valid: true, problems: [] }) // the example stands on one leg, and that is fine
+  core.set(CLEAN)
+  assert.deepEqual(core.evaluatePose(), { valid: true, problems: [] })
+  core.set({ collar_L_lift: 40, arm_R_lift: -45, knee_L_bend: -40 }) // suspicious, a hand in the hip, broken
+  const before = { state: core.state(), bones: core.bones(), vertices: core.vertices() }
+  const { valid, problems } = core.evaluatePose(), errors = problems.filter(p => p.severity === 'error')
+  assert.equal(valid, false)
+  assert.deepEqual(problems.slice(0, errors.length), errors)
+  assert.ok(errors[0].about === 'joint' && errors[0].issue.bone === 'L_Calf')
+  assert.ok(errors.some(p => p.about === 'clash' && p.clash.part === 'R кисть'))
+  assert.ok(problems.some(p => p.severity === 'warning' && p.about === 'joint' && p.issue.bone === 'L_Clavicle'))
+  assert.deepEqual({ state: core.state(), bones: core.bones(), vertices: core.vertices() }, before)
+})
+
+test('evaluatePose warns about a foot just above the floor but not about a raised one', () => {
+  for (const [lift, warned] of [[10, true], [60, false]] as const) {
+    core.reset()
+    core.set({ ...CLEAN, thigh_L_lift: lift, knee_L_bend: lift })
+    const { valid, problems } = core.evaluatePose()
+    assert.equal(valid, true)
+    assert.deepEqual(problems.map(p => p.about === 'foot' && p.foot.side), warned ? ['L'] : [])
+  }
+})
+
 test('a recognised pose changes the model under the same controls', async () => {
   core.set({ knee_L_bend: 20 })
   const before = core.bones(), { pose } = await saved('red-dress')
