@@ -11,6 +11,7 @@
     "start": "node src/server.ts",
     "serve": "node src/server.ts --http",
     "test": "node --test test/*.test.ts",
+    "test:core": "node --test test/core.test.ts",
     "typecheck": "tsc"
   },
   "dependencies": {
