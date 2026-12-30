@@ -85,7 +85,7 @@ export interface PoseIssue {
   weight: string; fix: { id: string; value: number } | null; face?: boolean; unit?: '°' | 'мм'
 }
 export interface PoseCheck { found: PoseIssue[]; checked: number; part?: 'all' | 'body' | 'face'; faceChecked?: number; view?: { yaw: number; pitch: number }; scattered?: boolean }
-const PARTS_RU: Record<string, string> = { Spine0: 'поясница', Spine1: 'спина', Spine2: 'грудь', Neck: 'шея', Head: 'голова', Gaze: 'голова вместе с шеей', UpperArm: 'плечо', Forearm: 'локоть', Hand: 'запястье', Thigh: 'бедро', Calf: 'колено', Foot: 'лодыжка',
+const PARTS_RU: Record<string, string> = { Spine0: 'поясница', Spine1: 'спина', Spine2: 'грудь', Neck: 'шея', Head: 'голова', Gaze: 'голова вместе с шеей', Clavicle: 'ключица', UpperArm: 'плечо', Shoulder: 'дельта и подмышка', Forearm: 'локоть', Hand: 'запястье', Thigh: 'бедро', Calf: 'колено', Foot: 'лодыжка',
   Finger0: 'основание пальца', Finger1: 'средний сустав пальца', Finger2: 'кончик пальца' }
 const HINGES = ['Forearm', 'Calf', 'Finger1', 'Finger2']
 const FACE_RU: Record<string, string> = { Jaw: 'челюсть', Eye: 'глаз', Eyes: 'оба глаза', UpLid: 'верхнее веко', LoLid: 'нижнее веко', Lids: 'оба века', Brow: 'бровь',
@@ -129,6 +129,7 @@ export function describePoseCheck({ found, checked, part = 'all', faceChecked, v
   if (broken.length) lines.push(`Сломано (${broken.length}):`, ...broken.map(line))
   if (odd.length) lines.push(`На границе нормы (${odd.length}), проверьте рендером:`, ...odd.map(line))
   if (found.some(f => f.kind === 'Calf' && f.axis === 'side')) lines.push('Колено сгибается только вперёд-назад. Если нога развёрнута наружу, поворачивать нужно бедро (thigh_*_twist), а не гнуть колено вбок.')
+  if (found.some(f => f.kind === 'Shoulder')) lines.push('Плечо скручено, а ShoulderTwist почти не снимает скрутку, поэтому сетку пережимает у подмышки. Регулятора у ShoulderTwist нет: уменьшите arm_*_roll и верните кисть на место локтем (elbow_*) или поверните ShoulderTwist в .blend в обратную сторону.')
   if (found.some(f => f.kind === 'Gaze')) lines.push('Наклон или поворот поделён между шеей и головой, и вместе он слишком велик. На портретах распознавание иногда ошибается с положением корпуса: проверьте тело целиком.')
   if (scattered) lines.push('Много костей лица сдвинуто сразу: обычно так бывает, когда лицо в файле записано от другой головы или другого рига. Сбросить сдвиги — face: 0; взять другое лицо — apply_parts с parts: ["face"].')
   if (view && found.some(f => f.face)) lines.push(`Лицо анфас: render с focus { region: "head" } и views [{ yaw: ${view.yaw}, pitch: ${view.pitch} }].`)

@@ -69,6 +69,47 @@ test('checkPose finds a broken knee, its advice works, and nothing changes', () 
   assert.deepEqual(core.checkPose().found, [])
 })
 
+test('checkPose finds an arm whose twist pinches the shoulder', () => {
+  const twist = (degrees: number) => { const a = degrees * Math.PI / 360; return [Math.sin(a), 0, 0, Math.cos(a)] }
+  const times = ([x, y, z, w]: number[], [a, b, c, d]: number[]) => [w * a + x * d + y * c - z * b, w * b - x * c + y * d + z * a, w * c + x * b - y * a + z * d, w * d - x * a - y * b - z * c]
+  for (const side of ['L', 'R']) for (const sign of [1, -1]) {
+    core.reset({ example: false })
+    core.set({ [`arm_${side}_roll`]: 45 * sign })
+    assert.deepEqual(core.checkPose().found, [])
+    core.set({ [`arm_${side}_roll`]: 64 * sign })
+    const { found: [issue, ...rest] } = core.checkPose()
+    assert.deepEqual([issue.bone, issue.axis, issue.broken, Math.round(issue.value), rest.length], [`${side}_ShoulderTwist`, 'twist', true, 64 * sign, 0])
+    core.set({ [issue.fix.id]: issue.fix.value })
+    assert.deepEqual(core.checkPose().found, [])
+    // Past the limit of the arm itself there is one message, not two.
+    core.set({ [`arm_${side}_roll`]: 130 * sign })
+    assert.deepEqual(core.checkPose().found.map((f: any) => f.bone), [`${side}_UpperArm`])
+  }
+  // The same arm is fine once ShoulderTwist takes a third of the twist back.
+  core.reset({ example: false })
+  const shoulder = bone('R_UpperArm').position, along = bone('R_Forearm').position.map((v, i) => v - shoulder[i]), length = Math.hypot(...along)
+  core.set({ arm_R_roll: 64 })
+  const { bones } = core.file(), at = (name: string) => bones.find(b => b.name === name)!
+  const back = (degrees: number) => { const [s, , , c] = twist(degrees); return [...along.map(v => v / length * s), c] }
+  const eased = (degrees: number) => Object.fromEntries(bones.map(b => [b.name, b.name === 'R_ShoulderTwist' ? times(at('R_UpperArm').rotation, back(degrees)) : b.rotation]))
+  core.reset({ example: false })
+  core.setPose({ bones: eased(21) }) // the right arm counts turns the other way round
+  assert.deepEqual(core.checkPose().found, [])
+  core.setPose({ bones: eased(-21) })
+  assert.deepEqual(core.checkPose().found.map((f: any) => f.bone), ['R_ShoulderTwist'])
+})
+
+test('checkPose asks to look at a raised clavicle but does not call it broken', () => {
+  for (const side of ['L', 'R']) {
+    core.reset({ example: false })
+    core.set({ [`collar_${side}_lift`]: 15 })
+    assert.deepEqual(core.checkPose().found, [])
+    core.set({ [`collar_${side}_lift`]: 40 })
+    const { found: [issue, ...rest] } = core.checkPose()
+    assert.deepEqual([issue.bone, issue.axis, issue.broken, issue.fix.id, rest.length], [`${side}_Clavicle`, 'side', false, `collar_${side}_lift`, 0])
+  }
+})
+
 test('footContact tells a standing foot from a raised one', () => {
   core.set(CLEAN)
   assert.deepEqual(core.footContact().feet.map((f: any) => f.stance), ['sole', 'sole'])
