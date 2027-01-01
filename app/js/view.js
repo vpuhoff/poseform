@@ -92,10 +92,11 @@ async function renderer() {
   }
   await Promise.all(
     files.map(async (src, i) => {
-      let img = new Image();
-      img.src = src;
-      await img.decode();
-      textures[i] = img;
+      // Same options as decode() in src/models.js.
+      let img = await createImageBitmap(await (await fetch(src)).blob(), {
+        premultiplyAlpha: "none",
+        colorSpaceConversion: "none",
+      });
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
@@ -105,6 +106,7 @@ async function renderer() {
         gl.LINEAR_MIPMAP_LINEAR,
       );
       gl.generateMipmap(gl.TEXTURE_2D);
+      img.close(); // WebGL has its own copy; the decoded pixels would take tens of megabytes
       gl.uniform1i(
         gl.getUniformLocation(prog, ["albedo", "bump", "spec"][i]),
         i,
