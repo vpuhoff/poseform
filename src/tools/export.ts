@@ -8,7 +8,7 @@ import { writeBlend } from '../blender.ts'
 import { checkPackage } from '../package.ts'
 import { buildPosePlayer, buildSims4 } from '../sims4.ts'
 import type { Page } from 'playwright'
-import { app, sources, getControls, text, checkTarget, write, viewSchema, toView, checkRegion, type Status, MALE_DAE, currentDae } from './shared.ts'
+import { getControls, checkTarget, write, viewSchema, toView, checkRegion, type Status, type Studio, MALE_DAE } from './shared.ts'
 
 const focusSchema = z.object({
   region: z.string().describe('id части тела из list_controls, например palm, head, foot'),
@@ -17,7 +17,7 @@ const focusSchema = z.object({
 
 const NAME_RE = /^[A-Za-z0-9_]+$/
 
-async function currentRig(page: Page, rig?: string) {
+async function currentRig(page: Page, studio: Studio, rig?: string) {
   if (rig) {
     const file = absolute(rig)
     if (!await stat(file).catch(() => null)) throw new Error(`Нет рига: ${file}`)
@@ -27,8 +27,8 @@ async function currentRig(page: Page, rig?: string) {
   }
   const sex = SEX[Number((await getControls(page)).find(c => c.id === 'sex')!.value)]
   if (sex === 'custom') {
-    if (!sources.customDae) throw new Error('Своя модель загружена без пути. Передайте rig к .dae или .blend')
-    return sources.customDae
+    if (!studio.sources.customDae) throw new Error('Своя модель загружена без пути. Передайте rig к .dae или .blend')
+    return studio.customFile()
   }
   if (sex === 'male') return MALE_DAE
   throw new Error('Для встроенной женской модели укажите rig или сначала загрузите .dae через load_model')
@@ -54,7 +54,8 @@ async function posePlayerIcon(page: Page, icon?: string) {
   return Buffer.from(shot.data, 'base64')
 }
 
-export function registerExport(server: McpServer) {
+export function registerExport(server: McpServer, studio: Studio) {
+  const { app, sources, text } = studio
   server.registerTool('render', {
     title: 'Рендер с ракурсов',
     description: 'Картинка текущей позы с одного или нескольких ракурсов (коллаж). Вид в окне пользователя не меняется. focus даёт крупный план части тела. cas: true снимает вид как в CAS, текущая поза не меняется.',
@@ -213,7 +214,7 @@ export function registerExport(server: McpServer) {
     const file = await checkTarget(path, '.blend', overwrite)
     const action = name ?? basename(file, extname(file))
     if (!NAME_RE.test(action)) throw new Error(`Имя Action станет именем клипа, в нём допустимы только латиница, цифры и _: ${action}`)
-    const source = await currentRig(page, rig)
+    const source = await currentRig(page, studio, rig)
     const pose = await page.evaluate(() => window.__poseform.exportJson()) as string
     const report = await writeBlend(pose, { rig: source, out: file, name: action })
     sources.lastBlend = file
@@ -270,7 +271,7 @@ export function registerExport(server: McpServer) {
     const model = (await page.evaluate(() => window.__poseform.status()) as Status)
     let blend: { path: string; rig: string; bones: number; worst_cm: number } | { skipped: string } | undefined
     try {
-      const rig = await currentRig(page)
+      const rig = await currentRig(page, studio)
       const report = await writeBlend(pose, { rig, out: files.blend, name })
       sources.lastBlend = files.blend
       blend = { path: files.blend, rig, bones: report.bones, worst_cm: report.worst_cm }
@@ -278,7 +279,7 @@ export function registerExport(server: McpServer) {
       blend = { skipped: (e as Error).message }
     }
     const manifest = {
-      model: { sex, name: model.model ?? null, dae: currentDae(sex) || null },
+      model: { sex, name: model.model ?? null, dae: studio.currentDae(sex) || null },
       photos: sources.photoFiles,
       pose: files.pose,
       clip: files.clip,

@@ -354,6 +354,17 @@ window.__poseform = (() => {
     historyButtons()
   }
 
-  return { photos: () => remembered, limits, toeTip: __pose.toeTip, status, skeleton: skeletonNow, effects, controls, snapshot, content, watch: () => { watching = true }, compareVersions, apply, load, history, forgetPrevious, capture, exportGlb, exportJson, reference,
+  /** What a snapshot lacks: the steps of the history and the photos. For closing the page and opening it again. */
+  const session = () => clone({ stack, cursor, photos: remembered })
+
+  /** Puts back what session() gave. The pose of its current step must already be on the model. */
+  function resume(saved) {
+    stack.splice(0, stack.length, ...saved.stack)
+    cursor = saved.cursor
+    remembered = saved.photos
+    historyButtons()
+  }
+
+  return { session, resume, photos: () => remembered, limits, toeTip: __pose.toeTip, status, skeleton: skeletonNow, effects, controls, snapshot, content, watch: () => { watching = true }, compareVersions, apply, load, history, forgetPrevious, capture, exportGlb, exportJson, reference,
     defaults: () => clone(defaults), regions: () => regions.map(r => ({ id: r.id, title: r.title, group: r.group, paired: r.paired })) }
 })()

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { promisify } from 'node:util'
 import { PoseformApp } from '../src/app.ts'
+import { SharedBrowser } from '../src/browser.ts'
 import { connect } from './client.ts'
 import { box, png } from './dae.ts'
 
@@ -401,7 +402,7 @@ test('custom model: a bad file changes nothing', async () => {
 })
 
 test('custom model: button and drag-and-drop in the window', async () => {
-  const app = new PoseformApp(true)
+  const app = new PoseformApp(new SharedBrowser({ headless: true }))
   try {
     await app.run(async page => {
       const folder = join(dir, 'model'), card = page.locator('[data-sex="2"]')

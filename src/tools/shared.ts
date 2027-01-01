@@ -1,24 +1,28 @@
 // What the tool modules have in common: the studio, answers, files and camera angles.
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, resolve as absolute } from 'node:path'
+import { basename, dirname, extname, join, resolve as absolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { PoseformApp } from '../app.ts'
+import { SharedBrowser } from '../browser.ts'
 import { SEX, type Control } from '../controls.ts'
 import { installModel } from '../model-files.ts'
 import type { PoseFile } from '../parts.ts'
+import { SessionStore } from '../session.ts'
 import { Autosave, VersionStore, type Content, type Saved, type Sources } from '../versions.ts'
 import type { Page } from 'playwright'
 
-/** Where the things in the studio came from. The studio is one for all connections, so this is too. */
-export const sources: Sources = { customDae: '', customTextures: {}, photoFiles: [], lastBlend: '' }
+const DATA = absolute(process.env.POSEFORM_DATA || fileURLToPath(new URL('../../sessions', import.meta.url)))
 
-export const store = new VersionStore(absolute(process.env.POSEFORM_DATA || fileURLToPath(new URL('../../sessions', import.meta.url))))
-const autosave = new Autosave(store, () => sources)
-
-/** The pose a studio opened now will start with; nothing means the example. */
-export const lastPose = async () => autosave.last ?? (process.env.POSEFORM_RESTORE === '0' ? undefined : await store.last())
+/** A setting from the environment: a number not below `min`. */
+function setting(name: string, fallback: number, min: number) {
+  const raw = process.env[name]
+  if (!raw) return fallback
+  const value = Number(raw)
+  if (!(value >= min)) throw new Error(`${name}: нужно число от ${min}, получено "${raw}"`)
+  return value
+}
 
 export const content = (page: Page): Promise<Content> => page.evaluate(() => window.__poseform.content())
 
@@ -26,51 +30,139 @@ export const content = (page: Page): Promise<Content> => page.evaluate(() => win
 export const when = (at: string) => at ? new Date(at).toLocaleString('sv-SE') : 'время неизвестно'
 
 /**
- * Puts a saved pose on the model as one step of the history; returns remarks for the agent.
- * A model the user has on screen stays, the way load_state leaves it.
+ * What belongs to one studio: its page, pose, snapshots and versions, and where its things came from.
+ * Connections to the same address share a studio; studios know nothing of each other.
  */
-export async function putSaved(page: Page, saved: Saved) {
-  const notes: string[] = [], custom = SEX.indexOf('custom')
-  const now = await content(page), defaults: Content['state'] = await page.evaluate(() => window.__poseform.defaults())
-  let available = !!now.model, middle = false
-  if (!available && saved.model) {
-    const { customDae, customTextures } = saved.sources
-    if (basename(customDae) !== saved.model) notes.push(`Модель ${saved.model} загружали в окне, путь к ней неизвестен. Загрузите её через load_model, поза останется.`)
-    else try {
-      await installModel(page, customDae, customTextures)
-      Object.assign(sources, { customDae, customTextures })
-      available = middle = true
-    } catch (e) { notes.push(`Модель ${customDae} не загрузилась: ${(e as Error).message}. Загрузите её через load_model, поза останется.`) }
+export class Studio {
+  readonly name: string
+  readonly sources: Sources = { customDae: '', customTextures: {}, photoFiles: [], lastBlend: '' }
+  readonly store: VersionStore
+  readonly app: PoseformApp
+  #autosave: Autosave
+  #session: SessionStore
+
+  constructor(name: string, browser: SharedBrowser) {
+    this.name = name
+    // The studio without a name keeps its poses where they were before there were others.
+    const dir = name ? join(DATA, 'studios', name) : DATA
+    this.store = new VersionStore(dir)
+    this.#session = new SessionStore(dir)
+    this.#autosave = new Autosave(this.store, () => this.sources)
+    this.app = new PoseformApp(browser, { autosave: this.#autosave, restore: page => this.#restore(page), park: page => this.#park(page) }, name)
   }
-  // Controls that no longer exist are dropped, new ones keep their default.
-  const state = { ...defaults, ...Object.fromEntries(Object.entries(saved.state).filter(([id]) => id in defaults)) }
-  if (now.model && now.state.sex === custom) state.sex = custom
-  if (state.sex === custom && !available) state.sex = 0
-  await apply(page, state as Record<string, number | boolean>, saved.pose)
-  if (middle) await page.evaluate(() => window.__poseform.forgetPrevious())
-  return notes
+
+  /** An answer of a tool, after what the agent has to know about the studio itself. */
+  text = (value: string): CallToolResult => {
+    const notice = this.app.takeNotice()
+    return { content: [{ type: 'text', text: notice ? `${notice}\n${value}` : value }] }
+  }
+
+  /** The pose the studio opened now will start with; nothing means the example. */
+  async lastPose() { return this.#autosave.last ?? (process.env.POSEFORM_RESTORE === '0' ? undefined : await this.store.last()) }
+
+  currentDae(sex?: string) { return sex === 'male' ? MALE_DAE : this.sources.customDae }
+
+  /** The file of the user's own model to read now: the copy if the original is gone. */
+  async customFile() {
+    const { customDae: dae, customTextures: textures } = this.sources
+    if (!dae || await stat(dae).catch(() => null)) return dae
+    return (await this.#session.keptModel({ dae, textures }))?.dae ?? dae
+  }
+
+  /** load_model: shows the model and keeps a copy of its files instead of the previous one. `textures` are the ones given by hand. */
+  async loadModel(page: Page, path: string, textures: Record<string, string>) {
+    const model = await installModel(page, path, textures)
+    Object.assign(this.sources, { customDae: model.file, customTextures: textures })
+    let problem = ''
+    try { await this.#session.keepModel({ dae: model.file, textures }, { dae: model.file, textures: model.textureFiles }) } catch (e) {
+      console.error('poseform: копия модели не записана:', e)
+      problem = `копия модели не записана (${(e as Error).message}). Не удаляйте исходный файл: после закрытия студии модель загрузится из него.`
+    }
+    return { ...model, problem }
+  }
+
+  /** The model of a saved pose: from the copy if that is the one kept, so it is exactly what was on screen. */
+  async #bringModel(page: Page, dae: string, textures: Record<string, string>) {
+    const kept = await this.#session.keptModel({ dae, textures })
+    if (!kept) return void await this.loadModel(page, dae, textures)
+    await installModel(page, kept.dae, kept.textures)
+    Object.assign(this.sources, { customDae: dae, customTextures: textures })
+  }
+
+  /**
+   * Puts a saved pose on the model as one step of the history; returns remarks for the agent.
+   * A model the user has on screen stays, the way load_state leaves it.
+   */
+  async putSaved(page: Page, saved: Saved) {
+    const notes: string[] = [], custom = SEX.indexOf('custom')
+    const now = await content(page), defaults: Content['state'] = await page.evaluate(() => window.__poseform.defaults())
+    let available = !!now.model, middle = false
+    if (!available && saved.model) {
+      const { customDae, customTextures } = saved.sources
+      if (basename(customDae) !== saved.model) notes.push(`Модель ${saved.model} загружали в окне, путь к ней неизвестен. Загрузите её через load_model, поза останется.`)
+      else try {
+        await this.#bringModel(page, customDae, customTextures)
+        available = middle = true
+      } catch (e) { notes.push(`Модель ${customDae} не загрузилась: ${(e as Error).message}. Загрузите её через load_model, поза останется.`) }
+    }
+    // Controls that no longer exist are dropped, new ones keep their default.
+    const state = { ...defaults, ...Object.fromEntries(Object.entries(saved.state).filter(([id]) => id in defaults)) }
+    if (now.model && now.state.sex === custom) state.sex = custom
+    if (state.sex === custom && !available) state.sex = 0
+    await apply(page, state as Record<string, number | boolean>, saved.pose)
+    if (middle) await page.evaluate(() => window.__poseform.forgetPrevious())
+    return notes
+  }
+
+  async #restore(page: Page) {
+    const last = await this.lastPose()
+    if (!last) return { text: '', whole: true }
+    Object.assign(this.sources, structuredClone(last.saved.sources), { customDae: '', customTextures: {} }) // the model is set once it is loaded
+    const notes = await this.putSaved(page, last.saved)
+    const session = await this.#session.load(last.id), photos = this.sources.photoFiles
+    // Steps on the user's own model make no sense without it.
+    const whole = !!session && !notes.length && (await content(page)).model === last.saved.model
+    if (whole) await page.evaluate(s => window.__poseform.resume(s), session)
+    const text = [`восстановлена последняя поза, автоснимок ${last.id} (${when(last.saved.at)})${whole ? ', вместе с историей.' : '. История начата заново: history undo ставит позу из примера.'}`, ...notes,
+      ...(photos.length && !whole ? [`Для compare_reference и доводки распознайте фото снова, load_reference с transfer: false: ${photos.join(', ')}`] : [])].join('\n')
+    return { text, whole }
+  }
+
+  async #park(page: Page) {
+    const last = await this.lastPose()
+    if (!last) return
+    const key = ({ state, pose, model }: Content) => JSON.stringify([state, pose, model ?? ''])
+    if (key(await content(page)) !== key(last.saved)) return // the last change is not in the snapshots
+    await this.#session.save({ snapshot: last.id, ...await page.evaluate(() => window.__poseform.session()) })
+  }
 }
 
-export const app = new PoseformApp(process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1', {
-  autosave,
-  async restore(page) {
-    const last = await lastPose()
-    if (!last) return ''
-    Object.assign(sources, structuredClone(last.saved.sources), { customDae: '', customTextures: {} }) // the model is set once it is loaded
-    const notes = await putSaved(page, last.saved)
-    const photos = sources.photoFiles
-    return [`восстановлена последняя поза, автоснимок ${last.id} (${when(last.saved.at)}). История начата заново: history undo ставит позу из примера.`, ...notes,
-      ...(photos.length ? [`Для compare_reference и доводки распознайте фото снова, load_reference с transfer: false: ${photos.join(', ')}`] : [])].join('\n')
-  },
+const browser = new SharedBrowser({
+  headless: process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1',
+  idle: setting('POSEFORM_IDLE_MINUTES', 30, 0) * 60_000,
+  limit: setting('POSEFORM_MAX_STUDIOS', 8, 1),
 })
+const studios = new Map<string, Studio>()
 
+/** One case only: some disks do not tell Alice from alice. */
+export function studioName(raw: string) {
+  const name = raw.toLowerCase()
+  if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(name)) throw new Error('Имя студии: до 40 знаков, латинские буквы, цифры, _ и -; начинается с буквы или цифры')
+  return name
+}
+
+/** The studio with this name, or the common one. Its page opens with the first tool that needs it. */
+export function studio(name = '') {
+  const id = name && studioName(name), known = studios.get(id)
+  if (known) return known
+  const made = new Studio(id, browser)
+  studios.set(id, made)
+  return made
+}
+
+export const closeStudios = async () => { await Promise.all([...studios.values()].map(s => s.app.close())) }
 
 export const getControls = (page: Page): Promise<Control[]> => page.evaluate(() => window.__poseform.controls())
-
-export const text = (value: string): CallToolResult => {
-  const notice = app.takeNotice()
-  return { content: [{ type: 'text', text: notice ? `${notice}\n${value}` : value }] }
-}
 
 export const json = (value: unknown) => JSON.stringify(value)
 
@@ -120,12 +212,6 @@ export function baseOf({ base, source }: Pick<Status, 'base' | 'source'>) {
 }
 
 export const MALE_DAE = fileURLToPath(new URL('../../models/MortimerGoth/MortimerGoth.dae', import.meta.url))
-
-export function currentDae(sex?: string) {
-  if (sex === 'custom') return sources.customDae
-  if (sex === 'male') return MALE_DAE
-  return sources.customDae
-}
 
 export async function baked(page: Page): Promise<PoseFile> {
   return JSON.parse(await page.evaluate(() => window.__poseform.exportJson()) as string)

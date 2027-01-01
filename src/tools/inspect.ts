@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { changed, SEX } from '../controls.ts'
 import { describeClashes, describeContact, describeEffects, describePose, describePoseCheck, describeQuality, ENDS, type Clash, type Effect, type GroundContact, type PoseCheck, type PoseParts, type Skeleton } from '../report.ts'
-import { app, lastPose, sources, when, getControls, text, json, checkTarget, write, type Status, baseOf, MALE_DAE, currentDae } from './shared.ts'
+import { when, getControls, json, checkTarget, write, type Status, type Studio, baseOf, MALE_DAE } from './shared.ts'
 
 const DOCS = {
   guide: { file: 'GUIDE.md', uri: 'poseform://docs/guide', title: 'Гайд Poseform MCP', description: 'Как правильно работать с MCP: цикл позы, фото, Blender и мод' },
@@ -19,8 +19,8 @@ const DOC_TOPICS = Object.keys(DOCS) as [DocTopic, ...DocTopic[]]
 const docPath = (topic: DocTopic) => fileURLToPath(new URL(`../../${DOCS[topic].file}`, import.meta.url))
 const readDoc = (topic: DocTopic) => readFile(docPath(topic), 'utf8')
 
-function pathLines(sex?: string) {
-  const dae = sex ? currentDae(sex) : sources.customDae
+function pathLines(studio: Studio, sex?: string) {
+  const { sources } = studio, dae = studio.currentDae(sex)
   return [
     dae && `Модель DAE: ${dae}`,
     !sex && `Модель DAE (мужская): ${MALE_DAE}`,
@@ -29,7 +29,8 @@ function pathLines(sex?: string) {
   ].filter(Boolean) as string[]
 }
 
-export function registerInspect(server: McpServer) {
+export function registerInspect(server: McpServer, studio: Studio) {
+  const { app, text } = studio
   for (const topic of DOC_TOPICS) {
     const doc = DOCS[topic]
     server.registerResource(topic, doc.uri, { title: doc.title, description: doc.description, mimeType: 'text/markdown' }, async uri => ({
@@ -49,14 +50,15 @@ export function registerInspect(server: McpServer) {
     description: 'Какая модель на экране, откуда взята базовая поза (пример, фото, файл), сколько ручных правок и шагов в истории. Печатает пути DAE, фото и последнего .blend, если они известны. Не открывает студию, если она закрыта. Вызывайте в начале новой задачи.',
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async () => {
-    const extra = pathLines()
-    if (!app.opened) {
-      const last = await lastPose()
-      return text([`Студия ещё не открыта. Она откроется при первом вызове другого инструмента, ${last ? `с последней позой: автоснимок ${last.id} (${when(last.saved.at)})` : 'с позой из примера'}.`, ...extra].join('\n'))
+    const extra = pathLines(studio), name = studio.name ? [`Студия: ${studio.name}.`] : []
+    // Closed for idling is as good as open: it comes back with everything it had.
+    if (!app.opened && !app.resting) {
+      const last = await studio.lastPose()
+      return text([...name, `Студия ещё не открыта. Она откроется при первом вызове другого инструмента, ${last ? `с последней позой: автоснимок ${last.id} (${when(last.saved.at)})` : 'с позой из примера'}.`, ...extra].join('\n'))
     }
     return app.run(async page => {
       const s: Status = await page.evaluate(() => window.__poseform.status())
-      return text([`Модель: ${SEX[s.sex]}${s.model ? ` (${s.model})` : ' (встроенная)'}.`, baseOf(s), `Ручных правок: ${s.edits}.`, `История: отменить можно ${s.undo}, повторить ${s.redo}.`, ...pathLines(SEX[s.sex])].join('\n'))
+      return text([...name, `Модель: ${SEX[s.sex]}${s.model ? ` (${s.model})` : ' (встроенная)'}.`, baseOf(s), `Ручных правок: ${s.edits}.`, `История: отменить можно ${s.undo}, повторить ${s.redo}.`, ...pathLines(studio, SEX[s.sex])].join('\n'))
     })
   })
 

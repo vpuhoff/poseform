@@ -5,7 +5,7 @@ import { basename, extname, resolve as absolute } from 'node:path'
 import { z } from 'zod'
 import { MIME } from '../model-files.ts'
 import { describeEvaluation, describeFaceRefined, describeMatch, describeRefined, photoPoints, weakJoints, type Evaluation, type FaceRefined, type RawPhoto, type Refined, type ViewMatch } from '../report.ts'
-import { app, sources, text, checkTarget, write } from './shared.ts'
+import { checkTarget, write, type Studio } from './shared.ts'
 
 type Photo = RawPhoto & { message: string }
 
@@ -32,7 +32,8 @@ async function readPhotos(path: string | string[], yaws?: number[]) {
 const photoPaths = z.union([z.string(), z.array(z.string()).min(1).max(8)])
 const yawList = z.array(z.number().min(-360).max(360))
 
-export function registerReference(server: McpServer) {
+export function registerReference(server: McpServer, studio: Studio) {
+  const { app, sources, text } = studio
   server.registerTool('load_reference', {
     title: 'Поза с фото',
     description: 'Распознаёт позу, кисти и мимику человека на фото и переносит на модель. Несколько фото одной и той же позы с разных сторон объединяются: так точнее глубина и видны закрытые части тела. Модель повёрнута так, как на первом фото, и стоит вертикально. Ракурс и наклон камеры подходят для yaw и pitch в render. Сверьте ракурсы в ответе с настоящими: малое расхождение не доказывает, что позы одинаковы. После переноса мимика по умолчанию подгоняется по точкам лица: так улыбка и брови не теряются, когда оценки MediaPipe слабее картинки. Фото остаются на компьютере, но модели MediaPipe скачиваются из интернета. Ручные правки сохраняются поверх новой позы. После переноса вызовите check_pose и исправьте сломанное.',

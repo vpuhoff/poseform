@@ -125,7 +125,7 @@ test('a restarted server opens with the last pose, model and versions', async ()
 test('changes in the window are saved, and a closed or reloaded window gets its pose back', async () => {
   const data = join(dir, 'window'); await mkdir(data)
   process.env.POSEFORM_DATA = data; process.env.POSEFORM_HEADLESS = '1'
-  const { app, store } = await import('../src/tools/shared.ts')
+  const { app, store } = (await import('../src/tools/shared.ts')).studio()
   assert.ok(app instanceof PoseformApp)
   const pick = (value: string) => app.run(page => page.evaluate(v => {
     // As a user would: later than the tool call, with the events of the slider.

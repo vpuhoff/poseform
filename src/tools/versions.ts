@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { SEX } from '../controls.ts'
 import { describeDiff, diffPoses, type Shown } from '../pose-diff.ts'
 import { KEPT, versionName, type Content, type Listed, type Saved } from '../versions.ts'
-import { app, baseOf, checkRegion, checkTarget, content, putSaved, sources, store, text, toView, viewSchema, when, write } from './shared.ts'
+import { baseOf, checkRegion, checkTarget, content, toView, viewSchema, when, write, type Studio } from './shared.ts'
 
 const refSchema = z.string().describe('Имя версии, номер автоснимка из list_versions или last — последний автоснимок')
 
@@ -21,7 +21,8 @@ function step(now: Saved, before?: Saved) {
   return parts.join(', ') || 'сменились модель или исходные файлы'
 }
 
-export function registerVersions(server: McpServer) {
+export function registerVersions(server: McpServer, studio: Studio) {
+  const { app, sources, store, text } = studio
   server.registerTool('save_version', {
     title: 'Сохранить версию позы',
     description: 'Сохраняет текущую позу целиком под именем. Версии лежат на диске и переживают перезапуск службы. Вернуть: load_version, сравнить: compare_versions. Сохраняйте версию перед крупными правками и когда поза понравилась пользователю.',
@@ -61,7 +62,7 @@ export function registerVersions(server: McpServer) {
     annotations: { destructiveHint: false, openWorldHint: false },
   }, ({ version }) => app.run(async page => {
     const { id, saved } = await store.get(version)
-    const notes = await putSaved(page, saved)
+    const notes = await studio.putSaved(page, saved)
     return text([`Загружено: ${id}, ${when(saved.at)}. ${baseLine(saved.pose)}`, ...notes].join('\n'))
   }))
 

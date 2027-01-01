@@ -8,7 +8,7 @@ import { flipBlend } from '../blender.ts'
 import { flipPoseFile } from '../flip.ts'
 import { fileSchema } from '../pose-file.ts'
 import { describeClashes, describePressed, describeResolved, type Clash, type Pressed, type Resolved, type Skeleton } from '../report.ts'
-import { app, getControls, text, json, apply, checkTarget, checkRegion, baseOf, baked } from './shared.ts'
+import { getControls, json, apply, checkTarget, checkRegion, baseOf, baked, type Studio } from './shared.ts'
 
 /** Names of the places in contact.js. */
 const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'belly', 'chest', 'opposite_chest', 'thigh', 'neck_back', 'head_back', 'cheek', 'chin', 'forehead'] as const
@@ -30,7 +30,8 @@ function headAngles(s: Skeleton) {
 const showHead = (a: ReturnType<typeof headAngles>) =>
   `Голова: поворот ${Math.round(a.yaw)}°, наклон ${Math.round(a.pitch)}°, завал ${Math.round(a.roll)}°. Грудь смотрит на ${Math.round(a.chestYaw)}°. Поворот 0 — к камере front, плюс — к левому боку модели.`
 
-export function registerPose(server: McpServer) {
+export function registerPose(server: McpServer, studio: Studio) {
+  const { app, text } = studio
   server.registerTool('list_controls', {
     title: 'Список регуляторов',
     description: 'Регуляторы с диапазонами и текущими значениями. Без аргументов — все; group или region сужает список.',

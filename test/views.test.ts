@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { after, before, test } from 'node:test'
 import { PoseformApp } from '../src/app.ts'
+import { SharedBrowser } from '../src/browser.ts'
 import { createCore } from '../src/core.ts'
 import { connect } from './client.ts'
 import { png } from './dae.ts'
@@ -27,7 +28,7 @@ function photo(yaw: number, flatten = .5, hidden: number[] = [], pitch = 0) {
   }
 }
 
-const app = new PoseformApp(true)
+const app = new PoseformApp(new SharedBrowser({ headless: true }))
 let s: Awaited<ReturnType<typeof connect>>
 before(async () => { s = await connect() })
 after(async () => { await app.close(); await s.client.close() })

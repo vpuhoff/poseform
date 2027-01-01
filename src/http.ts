@@ -11,7 +11,7 @@ export const HTTP_PATH = '/mcp'
 export const DEFAULT_HTTP_HOST = '127.0.0.1'
 export const DEFAULT_HTTP_PORT = 3847
 
-type Session = { server: McpServer; transport: StreamableHTTPServerTransport }
+type Session = { server: McpServer; transport: StreamableHTTPServerTransport; studio: string }
 
 const json = (res: ServerResponse, status: number, body: unknown) => {
   res.writeHead(status, { 'content-type': 'application/json' })
@@ -41,7 +41,10 @@ export async function listenHttp(o: {
   host: string
   port: number
   token?: string
-  createServer: () => McpServer
+  /** Gets the studio from the address: /mcp/<name>, or '' for /mcp. */
+  createServer: (studio: string) => McpServer
+  /** Checks the name and brings it to one form; throws if it is no name. */
+  studioName: (raw: string) => string
 }) {
   const sessions = new Map<string, Session>()
 
@@ -49,15 +52,20 @@ export async function listenHttp(o: {
     if (sessionId) sessions.delete(sessionId)
   }
 
-  const handleMcp = async (req: IncomingMessage, res: ServerResponse) => {
+  const handleMcp = async (req: IncomingMessage, res: ServerResponse, raw: string) => {
     if (!authorized(req, o.token)) {
       json(res, 401, { jsonrpc: '2.0', error: { code: -32001, message: 'Нужен токен Poseform' }, id: null })
+      return
+    }
+    let studio = ''
+    try { if (raw) studio = o.studioName(raw) } catch (e) {
+      json(res, 400, { jsonrpc: '2.0', error: { code: -32000, message: (e as Error).message }, id: null })
       return
     }
     try {
       const sessionId = typeof req.headers['mcp-session-id'] === 'string' ? req.headers['mcp-session-id'] : undefined
       const session = sessionId ? sessions.get(sessionId) : undefined
-      if (session) {
+      if (session?.studio === studio) {
         const body = req.method === 'POST' ? await readBody(req) : undefined
         await session.transport.handleRequest(req, res, body)
         return
@@ -75,10 +83,10 @@ export async function listenHttp(o: {
         json(res, 400, { jsonrpc: '2.0', error: { code: -32000, message: 'Сначала нужен initialize' }, id: null })
         return
       }
-      const server = o.createServer()
+      const server = o.createServer(studio)
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
-        onsessioninitialized: id => { sessions.set(id, { server, transport }) },
+        onsessioninitialized: id => { sessions.set(id, { server, transport, studio }) },
       })
       transport.onclose = () => drop(transport.sessionId)
       await server.connect(transport)
@@ -95,11 +103,12 @@ export async function listenHttp(o: {
       json(res, 200, { ok: true, path: HTTP_PATH })
       return
     }
-    if (url.pathname !== HTTP_PATH) {
+    const [, path, raw = ''] = url.pathname.match(/^(\/[^/]+)(?:\/([^/]*))?$/) ?? []
+    if (path !== HTTP_PATH) {
       res.writeHead(404).end()
       return
     }
-    void handleMcp(req, res)
+    void handleMcp(req, res, raw)
   })
 
   await new Promise<void>((resolve, reject) => {

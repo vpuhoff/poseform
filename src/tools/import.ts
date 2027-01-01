@@ -6,12 +6,11 @@ import { z } from 'zod'
 import { changed, resolve, SEX, show, type Value } from '../controls.ts'
 import { readBlend } from '../blender.ts'
 import { flipPoseFile } from '../flip.ts'
-import { installModel } from '../model-files.ts'
 import { checkPackage, describeInspect, inspectPackage, readPackage } from '../package.ts'
 import { keepExcept, mergeParts, PARTS, type Part, type PoseFile } from '../parts.ts'
 import { fileSchema } from '../pose-file.ts'
 import type { Page } from 'playwright'
-import { app, sources, getControls, text, json, toView, baked } from './shared.ts'
+import { getControls, json, toView, baked, type Studio } from './shared.ts'
 
 const PREVIEW_VIEWS = (['front', 'three_quarter_left', 'model_left', 'back'] as const).map(toView)
 
@@ -22,7 +21,7 @@ async function collage(page: Page, cas = false) {
   }) as Promise<{ data: string; width: number; height: number }>
 }
 
-function withShot(message: string, shot: { data: string; width: number; height: number }) {
+function withShot(text: Studio['text'], message: string, shot: { data: string; width: number; height: number }) {
   const result = text(`${message}\n${shot.width}×${shot.height}: ${PREVIEW_VIEWS.map(v => v.label).join(', ')}`)
   result.content.push({ type: 'image', data: shot.data, mimeType: 'image/jpeg' })
   return result
@@ -84,7 +83,8 @@ async function readPosePath(path: string) {
   throw new Error('Нужен файл .json, .blend или .package')
 }
 
-export function registerImport(server: McpServer) {
+export function registerImport(server: McpServer, studio: Studio) {
+  const { app, sources, text } = studio
   server.registerTool('load_state', {
     title: 'Загрузить позу',
     description: 'Загружает .json, сохранённый через get_state, export или кнопку экспорта в приложении. Заменяет текущую позу; отменяется через history. Своя модель из load_model остаётся на экране. keep оставляет части текущей позы: body, hands, head, face.',
@@ -124,7 +124,7 @@ export function registerImport(server: McpServer) {
       const flipped = report?.pose_flipped ? '\nВ файле pose_flipped: в Blender поза показана как в CAS.' : ''
       const warn = report && report.axes_fit_error_cm > 2 ? `\nРиг заметно отличается от взрослого Sims 4 (${report.axes_fit_error_cm} см).` : ''
       const more = report && report.actions.length > 1 ? `\nВ файле Action: ${report.actions.join(', ')}.` : ''
-      return withShot(`${loaded}${from ? `\nИз Blender: ${from}.` : ''}${flipped}${warn}${more}`, await collage(page))
+      return withShot(text, `${loaded}${from ? `\nИз Blender: ${from}.` : ''}${flipped}${warn}${more}`, await collage(page))
     })
   })
 
@@ -195,7 +195,7 @@ export function registerImport(server: McpServer) {
     const loaded = await applyPoseFile(page, file, data, keepSex, keepExcept(parts)) + note
     if (extname(file).toLowerCase() === '.blend') {
       sources.lastBlend = file
-      return withShot(loaded, await collage(page))
+      return withShot(text, loaded, await collage(page))
     }
     return text(loaded)
   }))
@@ -210,15 +210,14 @@ export function registerImport(server: McpServer) {
     },
     annotations: { destructiveHint: false, openWorldHint: false },
   }, ({ path, textures }) => app.run(async page => {
-    const r = await installModel(page, path, textures)
-    sources.customDae = r.file
-    sources.customTextures = Object.fromEntries(Object.entries(textures).filter(([, p]) => p).map(([role, p]) => [role, absolute(p!)]))
+    const r = await studio.loadModel(page, path, Object.fromEntries(Object.entries(textures).filter(([, p]) => p).map(([role, p]) => [role, absolute(p!)])))
     return text([
       `Загружено: ${r.name}, рост ${r.height.toFixed(2)} м, вершин ${r.vertices}. Поза сохранена.`,
       `Части: ${r.meshes.map((m: { name: string }) => m.name).join(', ')}`,
       `Текстуры: ${Object.entries(r.textures).filter(([, n]) => n).map(([role, n]) => `${role} — ${n}`).join(', ') || 'нет'}`,
       ...(r.missing.length ? [`Не найдены текстуры: ${r.missing.join(', ')}. Положите их рядом с .dae или передайте в textures.`] : []),
       ...r.warnings.map((w: string) => `Внимание: ${w}`),
+      ...(r.problem ? [`Внимание: ${r.problem}`] : []),
     ].join('\n'))
   }))
 }
