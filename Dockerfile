@@ -1,5 +1,5 @@
 # Poseform on a server of its own, see "Удалённый сервер" in README.md.
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 
 # python3 builds clips and packages, the X and GL libraries are for Blender, tini cleans up after Chromium.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils tini python3 fonts-dejavu-core \
