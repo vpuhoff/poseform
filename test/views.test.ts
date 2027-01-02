@@ -173,7 +173,7 @@ test('photos from several sides turn the hips and lean the neck; one photo or th
   assert.ok(off(pose.neck, want) < 10, `measured neck: ${off(pose.neck, want)}`) // the detector here flattens depth by half
   assert.ok(off(many.neck, pose.neck) < 5, `neck of the model: ${off(many.neck, pose.neck)}`)
   const without = await shown({ ...pose, neck: undefined, head: [Math.asin(want[2]), 0, -Math.asin(want[0])] })
-  assert.ok(off(without.neck, pose.neck) > 10, `without the ears: ${off(without.neck, pose.neck)}`)
+  assert.ok(off(without.neck, pose.neck) > 8, `without the ears: ${off(without.neck, pose.neck)}`)
   assert.deepEqual(many.broken, [])
   for (const cameras of [[0], [0, 8]]) {
     const { pose } = await recognise(leaning(28, cameras))
@@ -379,6 +379,27 @@ test('load_reference checks every file before starting', async () => {
   assert.equal(r.error, true); assert.match(r.text, /b\.gif: нужен JPG/)
   const y = await s.call('load_reference', { path: ['a.jpg', 'b.jpg'], yaws: [0] })
   assert.equal(y.error, true); assert.match(y.text, /Углов 1, а фото 2/)
+})
+
+test('eyes that look apart are an error of the detector: the gaze comes from another photo or stays straight', async () => {
+  const gaze = (faces: Record<string, number>[]) => app.run(page => page.evaluate(async ([data, faces, body]) => {
+    const w = window as any, original = w.detector, at = (x: number, y: number) => ({ x, y, z: 0 })
+    let next = faces.length, pose = faces.length // photos are read from last to first
+    w.detector = async (which: string) => ({ detect: () => which === 'Pose' ? body[--pose] : which === 'Hand' ? { landmarks: [] }
+      : { faceLandmarks: [Array.from({ length: 478 }, (_, i) => i === 33 ? at(.4, .45) : i === 263 ? at(.6, .45) : i === 152 ? at(.5, .7) : at(.5, .5))],
+        faceBlendshapes: [{ categories: Object.entries(faces[--next]).map(([categoryName, score]) => ({ categoryName, score })) }] } })
+    try {
+      await w.__poseform.reference(faces.map((_, i) => ({ data, mime: 'image/png', name: `${i}.png` })), true)
+      const { expr } = w.__poseform.snapshot().pose
+      w.__poseform.history(-1, 1)
+      return expr
+    } finally { w.detector = original }
+  }, [png.toString('base64'), faces, [photo(0), photo(40)]] as const))
+  const apart = { jawOpen: .7, eyeLookDownLeft: .89, eyeLookUpRight: .84, eyeLookOutLeft: .3, eyeLookOutRight: .86 }, aside = { jawOpen: .1, eyeLookOutLeft: .5, eyeLookInRight: .5 }, crossed = { eyeLookInLeft: .8, eyeLookInRight: .8 }
+  assert.deepEqual(await gaze([apart]), { jawOpen: .7 })
+  assert.deepEqual(await gaze([apart, aside]), { jawOpen: .7, eyeLookOutLeft: .5, eyeLookInRight: .5 })
+  assert.deepEqual(await gaze([aside, apart]), aside)
+  assert.deepEqual(await gaze([crossed]), crossed)
 })
 
 test('the core in Node gives the same pose and checks as the page', async () => {

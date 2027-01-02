@@ -155,6 +155,44 @@ test('a recognised pose changes the model under the same controls', async () => 
   bone('R_Foot').rotation.forEach((v, i) => assert.ok(Math.abs(v - left[i] * (i === 1 || i === 2 ? -1 : 1)) < 1e-6))
 })
 
+/** Points of a person in model axes: how far the body leans forwards and the thighs are raised, in degrees. */
+function bowed(lean: number, raised = 0) {
+  const at = (x: number, y: number, z: number) => [x, -y, -z], sin = (a: number) => Math.sin(a * Math.PI / 180), cos = (a: number) => Math.cos(a * Math.PI / 180)
+  const world = Array.from({ length: 33 }, () => [0, 0, 0]), points: Record<number, number[]> = {}
+  for (const [i, side] of [[0, 1], [1, -1]]) {
+    const knee = [-.4 * cos(raised), .4 * sin(raised)]
+    world[11 + i] = at(side * .17, .5 * cos(lean), .5 * sin(lean)); world[23 + i] = at(side * .1, 0, 0)
+    world[25 + i] = at(side * .1, knee[0], knee[1]); world[27 + i] = at(side * .1, knee[0] - .4, knee[1])
+  }
+  for (const i of [11, 12, 23, 24, 25, 26, 27, 28]) points[i] = world[i]
+  return { points, world, aspect: 1, depth: true }
+}
+/** Degrees forwards: of the line from the hips to the shoulders, and of the hips themselves. */
+function leans() {
+  const mid = (n: string) => [0, 1, 2].map(i => (bone('L_' + n).position[i] + bone('R_' + n).position[i]) / 2), [hips, top] = [mid('Thigh'), mid('UpperArm')], [x, , , w] = bone('Pelvis').rotation
+  return { line: Math.atan2(top[2] - hips[2], top[1] - hips[1]) * 180 / Math.PI, hips: 2 * Math.atan2(x, w) * 180 / Math.PI }
+}
+
+test('a body that leans on photos from several sides leans from the hips, unless the thighs are in the way', () => {
+  for (const lean of [-15, 0, 25, 50]) {
+    core.setPose({ ...bowed(lean), lean: true })
+    assert.ok(Math.abs(leans().line - lean) < 2, `${lean}: ${JSON.stringify(leans())}`)
+    assert.ok(!core.checkPose(false, 'body').found.some((f: any) => f.broken && /Spine|Thigh/.test(f.bone)), String(lean))
+    const { line } = leans()
+    core.set({ mirror: true })
+    assert.ok(Math.abs(leans().line - line) < 1e-3)
+    core.set({ mirror: false })
+  }
+  // A pose saved before, or from one photo, keeps its hips level.
+  core.setPose(bowed(25))
+  assert.ok(Math.abs(leans().hips) < .1 && leans().line < 15, JSON.stringify(leans()))
+  // Sitting with the knees at the chest: the hips have no room, the back bends as before.
+  core.setPose({ ...bowed(25, 130), lean: true })
+  assert.ok(Math.abs(leans().hips) < .1, JSON.stringify(leans()))
+  core.setPose({ ...bowed(50, 100), lean: true })
+  assert.ok(leans().hips > 10 && leans().hips < 22, JSON.stringify(leans()))
+})
+
 test('a saved pose comes back the same, from points and from bones', async () => {
   for (const name of ['red-dress', 'hand-on-hip', 'poseink']) {
     core.load(await saved(name))

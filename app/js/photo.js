@@ -56,6 +56,23 @@ const xyz = (p) => [p.x, p.y, p.z],
     [15, 17, 19, 15, 21],
     [16, 18, 20, 16, 22],
   ];
+/**
+ * Drops the gaze if the eyes look apart: one up and the other down, or each to its own side. People cannot do
+ * that, so it is an error of the detector, and the eyes then look straight ahead. Crossed eyes are possible.
+ */
+function steadyGaze(expr) {
+  const at = (k) => expr["eyeLook" + k] || 0,
+    height = (s) => at("Up" + s) - at("Down" + s),
+    out = (s) => at("Out" + s) - at("In" + s);
+  const apart =
+    Math.abs(height("Left") - height("Right")) > 0.5 ||
+    out("Left") + out("Right") > 0.6;
+  return apart
+    ? Object.fromEntries(
+        Object.entries(expr).filter(([k]) => !k.startsWith("eyeLook")),
+      )
+    : expr;
+}
 function bounds() {
   let can = $("marks"),
     img = $("ref"),
@@ -239,8 +256,13 @@ async function analyze() {
           b = pts[263],
           n = pts[1],
           dist = Math.max(0.005, Math.abs(b.x - a.x));
-        result.expr = Object.fromEntries(
-          r.faceBlendshapes[0].categories.map((c) => [c.categoryName, c.score]),
+        result.expr = steadyGaze(
+          Object.fromEntries(
+            r.faceBlendshapes[0].categories.map((c) => [
+              c.categoryName,
+              c.score,
+            ]),
+          ),
         );
         result.face = pts.map(xyz);
         let matrix = r.facialTransformationMatrixes?.[0]?.data;

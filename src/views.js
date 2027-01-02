@@ -139,6 +139,7 @@ window.__views = (() => {
     return [Math.atan2(rotate(h, Y)[2], rotate(h, Z)[2]), Math.asin(clamp(-x[2], -1, 1)), Math.atan2(x[1], x[0])]
   }
 
+  const looks = expr => Object.keys(expr ?? {}).some(k => k.startsWith('eyeLook'))
   const best = (list, score) => list.reduce((top, v) => { const s = score(v); return s > (top?.s ?? 0) ? { v, s } : top }, null)?.v
 
   /**
@@ -190,12 +191,18 @@ window.__views = (() => {
     // From behind the detector still reports a head, as if it faced the camera: check where the chest faces.
     const chest = unit(cross(sub(found.get(11), found.get(12)), found.has(23) && found.has(24) ? sub(mix(found.get(11), found.get(12), .5), mix(found.get(23), found.get(24), .5)) : Y))
     const head = best(used, v => v.data.head ? straight(v) * (v.data.expr ? 1.2 : 1) * Math.max(.01, dot(chest, rotate(v.q, Z)) + .3) : 0)
-    if (face) { pose.expr = face.data.expr; if (face.data.face) pose.face = face.data.face }
+    if (face) {
+      pose.expr = face.data.expr; if (face.data.face) pose.face = face.data.face
+      // analyze() drops a gaze that no eyes can have: another photo may show it.
+      const gaze = looks(pose.expr) ? null : best(all, v => looks(v.data.expr) ? straight(v) : 0)
+      if (gaze) pose.expr = { ...pose.expr, ...Object.fromEntries(Object.entries(gaze.data.expr).filter(([k]) => k.startsWith('eyeLook'))) }
+    }
     if (head) pose.head = turnHead(head.data.head, head.q)
     // Photos from about the same side repeat each other's errors of depth. From different sides they measure it.
     const ways = used.map(v => rotate(v.q, Z))
     if (ways.some(a => ways.some(b => dot(a, b) < Math.cos(25 / DEGREES)))) {
       pose.depth = true
+      pose.lean = true // apart from depth, so that poses saved before the hips could lean stay as they were
       if ([7, 8, 11, 12].every(i => found.has(i))) pose.neck = unit(sub(mix(found.get(7), found.get(8), .5), mix(found.get(11), found.get(12), .5)))
     }
     return { pose, views: all.map(v => {

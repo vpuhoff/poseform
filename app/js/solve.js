@@ -8,7 +8,12 @@ const DEGREE = Math.PI / 180,
   ],
   KNEE_BEND = [-4, 150, 9],
   THIGH_TWIST = 50,
-  NECK_LEAN = 40;
+  NECK_LEAN = 40,
+  HIP_LEAN = 60,
+  // How far a thigh and the hips can close towards each other.
+  HIP_BEND = 120,
+  // How much of the turn of the hips the chest adds to its own.
+  CHEST_LEAN = 0.7;
 const undo = (q) => [-q[0], -q[1], -q[2], q[3]],
   ease = (x, a, b) => {
     let t = clamp((x - a) / (b - a));
@@ -85,6 +90,52 @@ function leanNeck(rot, [x, y, z], m) {
   }
   return turn(align(rotate(rot.Neck, bone), way), rot.Neck);
 }
+/**
+ * How far the hips tip forwards, in radians, for the line from the hips to the shoulders to lean as the photos show.
+ * The chest alone cannot do it: the spine bends up to it gradually, so the shoulders stay almost above the hips,
+ * and the hands that hang in front of the thighs end up inside them.
+ * Raised thighs leave the hips less room: a person who hugs their knees bends the back instead.
+ */
+function hipLean(root, torso, line, thighs) {
+  let at = (n) => B[n].rest,
+    hips = mix(at("L_Thigh"), at("R_Thigh"), 0.5),
+    shoulders = mix(at("L_UpperArm"), at("R_UpperArm"), 0.5),
+    forwards = (v) => {
+      let d = rotate(undo(root), v);
+      return Math.atan2(d[2], Math.hypot(d[0], d[1]));
+    },
+    raised = thighs.map((v) => {
+      let d = rotate(undo(root), v);
+      return Math.atan2(d[2], -d[1]) / DEGREE;
+    }),
+    most = clamp(HIP_BEND - Math.max(0, ...raised), 0, HIP_LEAN),
+    lean = 0;
+  for (let step = 0; step < 12; step++) {
+    let rot = spine(root, torso, lean, 1),
+      way = rotate(rot.Pelvis, sub(at("Pelvis"), hips));
+    // The spine starts from the root, next to the hips, and does not move with them.
+    way = add(way, rotate(root, sub(at("Spine0"), at("Pelvis"))));
+    way = add(way, rotate(rot.Spine0, sub(at("Spine1"), at("Spine0"))));
+    way = add(way, rotate(rot.Spine1, sub(at("Spine2"), at("Spine1"))));
+    way = add(way, rotate(rot.Spine2, sub(shoulders, at("Spine2"))));
+    lean = clamp(
+      lean + forwards(line) - forwards(way),
+      -HIP_LEAN * DEGREE,
+      most * DEGREE,
+    );
+  }
+  // Upside down the same turn would go the other way.
+  return lean * ease(line[1], -0.1, 0.2);
+}
+/** The hips and the spine: each joint takes its share of the way from the hips to the chest. */
+function spine(root, torso, lean, t) {
+  let hips = turn(root, axis(X, lean * t)),
+    chest = turn(torso, axis(X, lean * CHEST_LEAN)),
+    rot = { Pelvis: hips };
+  for (let [i, n] of ["Spine0", "Spine1", "Spine2"].entries())
+    rot[n] = blend(hips, chest, (t * (i + 1)) / 3);
+  return rot;
+}
 function solve() {
   if (prepared !== state.sex) geometry();
   let t = state.body / 100,
@@ -118,7 +169,8 @@ function solve() {
     root = axis(Y, yaw * t * ease(Math.abs(yaw) / DEGREE, from, full));
     rot.ROOT_bind = root;
   }
-  let torso = I;
+  let torso = I,
+    lean = 0;
   if (d[11] && d[12]) {
     let right = v(12, 11, [1, -0.075, 0]);
     right = mul(right, m);
@@ -131,9 +183,15 @@ function solve() {
         axis(X, clamp(up[2] * 0.85, -0.95, 0.95)),
       ),
     );
+    // One photo does not show the depth well enough to tip the hips.
+    if (p.lean && d[23] && d[24]) {
+      let thighs = [v(23, 25), v(24, 26)].filter(Boolean);
+      lean = hipLean(root, torso, up, thighs);
+    }
   }
-  for (let [i, n] of ["Spine0", "Spine1", "Spine2"].entries())
-    rot[n] = blend(root, torso, (t * (i + 1)) / 3);
+  let { Pelvis, ...back } = spine(root, torso, lean, t);
+  Object.assign(rot, back);
+  if (lean) rot.Pelvis = Pelvis;
   if (p.head) {
     let [a, b, c] = p.head;
     let q = turn(axis(Z, m * c), turn(axis(Y, m * b), axis(X, a)));
