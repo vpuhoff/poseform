@@ -105,7 +105,7 @@ export function registerInspect(server: McpServer, studio: Studio) {
 
   server.registerTool('check_contact', {
     title: 'Касание стоп пола',
-    description: 'Считает по сетке, касается ли каждая стопа пола: зазор подошвы, пятки и носка, высота лодыжки и тип опоры. Рендер не нужен. Если лодыжка заметно выше, чем у стоящей стопы, пишет, что одними регуляторами стопы подошву не опустить. Позу не меняет.',
+    description: 'Считает по сетке, касается ли каждая стопа пола: зазор подошвы, пятки и носка, высота лодыжки и тип опоры. У сидячей позы — ещё и зазор под тазом. Рендер не нужен. Если лодыжка заметно выше, чем у стоящей стопы, пишет, что одними регуляторами стопы подошву не опустить. Позу не меняет.',
     inputSchema: { side: z.enum(['L', 'R', 'both']).default('both').describe('Стопа модели') },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, ({ side }) => app.run(async page => text(describeContact(await page.evaluate(() => window.__poseform.footContact()) as GroundContact, side))))

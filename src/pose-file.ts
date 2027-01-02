@@ -9,6 +9,7 @@ export const poseSchema = z.object({
   points: z.record(z.string(), point).optional(), world: z.array(point).optional(),
   left: z.array(point).optional(), right: z.array(point).optional(), left2: z.array(point).optional(), right2: z.array(point).optional(),
   expr: z.record(z.string(), z.number()).optional(), head: z.array(z.number()).length(3).optional(),
+  neck: vector.optional(), depth: z.boolean().optional(), // measured on photos from different sides
   aspect: z.number().positive().optional(), sample: z.boolean().optional(),
   bones: z.record(z.string(), quaternion).optional(),
   offsets: z.record(z.string(), vector).optional(),

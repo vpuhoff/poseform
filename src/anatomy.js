@@ -153,12 +153,14 @@ Object.assign(window.__poseform, (() => {
   }
 
   /** A function that tells by how many degrees each angle of an arm is past its limit now; always in the same order. For searches: bones only. */
-  function armStrain(side) {
+  function armStrain(side, smooth = false) {
+    // The skin at the elbow crumples long before the forearm is twisted as far as it can be.
+    const limits = smooth ? { ...LIMITS, Forearm: { ...LIMITS.Forearm, twist: [-60, 60] } } : LIMITS
     const list = joints().filter(j => j.side === side && ['Clavicle', 'UpperArm', 'Shoulder', 'Reach', 'Forearm', 'Hand'].includes(j.kind))
     return () => list.flatMap(joint => {
       const now = measure(joint)
       if (joint.kind === 'Reach') return [Math.max(0, now.back - now.most)]
-      return Object.entries(LIMITS[joint.kind]).map(([axis, [least, most]]) => Math.max(least - now[axis], now[axis] - most, 0))
+      return Object.entries(limits[joint.kind]).map(([axis, [least, most]]) => Math.max(least - now[axis], now[axis] - most, 0))
     })
   }
 

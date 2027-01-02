@@ -75,7 +75,7 @@ function show(values: Values) {
   put(values)
   const { valid, problems } = core.evaluatePose()
   return { valid, feet: core.footContact().feet.map((f: any) => f.stance), problems: problems.map(p => `${p.severity} ` + (p.about === 'joint' ? `${p.issue.bone} ${p.issue.axis}`
-    : p.about === 'clash' ? `${p.clash.part} in ${p.clash.into}` : `${p.foot.side}_Foot above the floor`)).sort(), issues: problems.flatMap(p => p.about === 'joint' ? [p.issue] : []) }
+    : p.about === 'seat' ? 'Pelvis above the floor' : p.about === 'clash' ? `${p.clash.part} in ${p.clash.into}` : `${p.foot.side}_Foot above the floor`)).sort(), issues: problems.flatMap(p => p.about === 'joint' ? [p.issue] : []) }
 }
 
 for (const [kind, cases, valid] of [['good', GOOD, true], ['broken', BROKEN, false]] as const) for (const [name, { values, feet = ['sole', 'sole'], problems = [] }] of Object.entries(cases)) {

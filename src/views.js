@@ -8,7 +8,8 @@
 window.__views = (() => {
   // MediaPipe joints. Includes every pair the app's solver reads.
   const BONES = [[11, 12], [23, 24], [23, 11], [24, 12], [23, 12], [24, 11], [0, 11], [0, 12], [11, 13], [12, 14], [13, 15], [14, 16],
-    [15, 19], [16, 20], [15, 17], [16, 18], [17, 19], [18, 20], [23, 25], [24, 26], [25, 27], [26, 28], [27, 31], [28, 32]]
+    [15, 19], [16, 20], [15, 17], [16, 18], [17, 19], [18, 20], [23, 25], [24, 26], [25, 27], [26, 28], [27, 31], [28, 32],
+    [7, 8], [7, 11], [8, 12], [7, 12], [8, 11]] // the ears show where the neck leans
   const DEPTH = .1 // weight of depth against directions in the frame
   const DEGREES = 180 / Math.PI
   const flip = ([x, y, z]) => [x, -y, -z] // photo axes (y down, z away) <-> model axes
@@ -191,6 +192,12 @@ window.__views = (() => {
     const head = best(used, v => v.data.head ? straight(v) * (v.data.expr ? 1.2 : 1) * Math.max(.01, dot(chest, rotate(v.q, Z)) + .3) : 0)
     if (face) { pose.expr = face.data.expr; if (face.data.face) pose.face = face.data.face }
     if (head) pose.head = turnHead(head.data.head, head.q)
+    // Photos from about the same side repeat each other's errors of depth. From different sides they measure it.
+    const ways = used.map(v => rotate(v.q, Z))
+    if (ways.some(a => ways.some(b => dot(a, b) < Math.cos(25 / DEGREES)))) {
+      pose.depth = true
+      if ([7, 8, 11, 12].every(i => found.has(i))) pose.neck = unit(sub(mix(found.get(7), found.get(8), .5), mix(found.get(11), found.get(12), .5)))
+    }
     return { pose, views: all.map(v => {
       if (!used.includes(v)) return null
       const [x, y, z] = rotate(v.q, Z), [x0, , z0] = known ? Z : rotate(used[0].q, Z), yaw = Math.round((Math.atan2(x, z) - Math.atan2(x0, z0)) * DEGREES)

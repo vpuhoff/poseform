@@ -31,12 +31,21 @@ async function detector(which) {
       },
       runningMode: "IMAGE",
       ...(which === "Face"
-        ? { outputFaceBlendshapes: true, minFaceDetectionConfidence: 0.35 }
+        ? { outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true, minFaceDetectionConfidence: 0.35 }
         : which === "Hand"
           ? { numHands: 2, minHandDetectionConfidence: 0.32 }
           : { minPoseDetectionConfidence: 0.35 }),
     },
   ));
+}
+/**
+ * The turn of the head as the app keeps it, from the matrix of the face detector: columns are the axes of the head.
+ * The matrix is measured from the middle of the picture, so a face near its edge seems turned: that part is taken out.
+ */
+function headFrom(m) {
+  let fix = align(unit([m[12], m[13], m[14]]), [0, 0, -1]),
+    [x, y, z] = [0, 4, 8].map((i) => rotate(fix, unit([m[i], m[i + 1], m[i + 2]])));
+  return [Math.atan2(y[2], z[2]), Math.asin(clamp(-x[2], -1, 1)), Math.atan2(x[1], x[0])];
 }
 const xyz = (p) => [p.x, p.y, p.z],
   paths = [
@@ -234,7 +243,9 @@ async function analyze() {
           r.faceBlendshapes[0].categories.map((c) => [c.categoryName, c.score]),
         );
         result.face = pts.map(xyz);
-        result.head = [
+        let matrix = r.facialTransformationMatrixes?.[0]?.data;
+        // Proportions of the face tell its turn badly: a drawn face or a bowed head can be 50 degrees off.
+        result.head = matrix ? headFrom(matrix) : [
           clamp(((n.y - a.y) / (pts[152].y - a.y) - 0.4) * 1.7, -0.65, 0.65),
           clamp(((n.x - (a.x + b.x) / 2) / dist) * 2.1, -1.22, 1.22),
           Math.atan2(a.y - b.y, (b.x - a.x) * result.aspect),

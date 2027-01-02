@@ -7,7 +7,8 @@ const DEGREE = Math.PI / 180,
     [-10, 85, 10],
   ],
   KNEE_BEND = [-4, 150, 9],
-  THIGH_TWIST = 50;
+  THIGH_TWIST = 50,
+  NECK_LEAN = 40;
 const undo = (q) => [-q[0], -q[1], -q[2], q[3]],
   ease = (x, a, b) => {
     let t = clamp((x - a) / (b - a));
@@ -60,6 +61,30 @@ function thighTwist(thigh, along, shin, foot) {
   let limit = THIGH_TWIST * DEGREE;
   return clamp(knee * sure + toes * (1 - sure), -limit, limit);
 }
+/**
+ * Turns the neck so that the ears are where the photos show them from the shoulders.
+ * The head keeps its own turn, which also moves the ears; the neck does the rest, within its limits.
+ */
+function leanNeck(rot, [x, y, z], m) {
+  let shoulders = mix(B.L_UpperArm.rest, B.R_UpperArm.rest, 0.5),
+    ears = [0, B.L_Eye.rest[1], B.Head.rest[2]],
+    bone = sub(B.Head.rest, B.Neck.rest),
+    chest = rot.Spine2;
+  let head = sub(
+      mul([x * m, y, z], Math.hypot(...sub(ears, shoulders))),
+      rotate(rot.Head, sub(ears, B.Head.rest)),
+    ),
+    way = unit(sub(head, rotate(chest, sub(B.Neck.rest, shoulders)))),
+    straight = unit(rotate(chest, bone)),
+    angle = Math.acos(clamp(dot(way, straight), -1, 1)),
+    most = NECK_LEAN * DEGREE;
+  if (angle > most) {
+    // As far as a neck can go, towards the same side.
+    let side = square(way, straight);
+    way = add(mul(straight, Math.cos(most)), mul(side, Math.sin(most)));
+  }
+  return turn(align(rotate(rot.Neck, bone), way), rot.Neck);
+}
 function solve() {
   if (prepared !== state.sex) geometry();
   let t = state.body / 100,
@@ -84,12 +109,13 @@ function solve() {
     return [a3[0] * m, a3[1], a3[2]];
   };
   // On a photo from the side or the back the whole body is turned, not only the chest.
-  // Small turns stay in the spine: the depth of the hips is not reliable enough for them.
+  // Small turns stay in the spine: the depth of the hips on one photo is not reliable enough for them.
   let root = I,
     across = !p.sample && v(24, 23);
   if (across) {
     let yaw = -Math.atan2(across[2] * m, across[0] * m);
-    root = axis(Y, yaw * t * ease(Math.abs(yaw) / DEGREE, 35, 60));
+    let [from, full] = p.depth ? [5, 15] : [35, 60];
+    root = axis(Y, yaw * t * ease(Math.abs(yaw) / DEGREE, from, full));
     rot.ROOT_bind = root;
   }
   let torso = I;
@@ -113,6 +139,7 @@ function solve() {
     let q = turn(axis(Z, m * c), turn(axis(Y, m * b), axis(X, a)));
     rot.Head = blend(rot.Spine2, q, Math.max(t, f));
     rot.Neck = blend(rot.Spine2, rot.Head, 0.55);
+    if (p.neck) rot.Neck = blend(rot.Neck, leanNeck(rot, p.neck, m), t);
   }
   let expr = p.expr || {},
     val = (k, s = "") => {

@@ -127,7 +127,7 @@ Object.assign(window.__poseform, (() => {
     try {
       first = best = await measure(start)
       if (!first.seen) throw Error('Распознавание не нашло лицо модели на рендере')
-      for (let round = 0; round < 3; round++) {
+      for (let round = 0; round < 5; round++) {
         const base = best.seen ? best : await measure(best.v)
         if (!base.seen) break
         const step = 8, columns = []
@@ -142,19 +142,22 @@ Object.assign(window.__poseform, (() => {
         const n = IDS.length, err = wanted.map((x, k) => x - base.seen[k])
         const H = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => columns[i].reduce((s, _, k) => s + (WEIGHT[k] ?? 1) * columns[i][k] * columns[j][k], 0)))
         const g = columns.map((column, i) => [column.reduce((s, _, k) => s + (WEIGHT[k] ?? 1) * column[k] * err[k], 0)])
-        for (let i = 0; i < n; i++) { const scale = Math.max(H[i][i], 1e-8); H[i][i] += scale * .08; g[i][0] -= scale * .03 * (best.v[i] - start[i]) }
-        const delta = __views.linear(H, g).flat()
-        if (delta.some(x => !Number.isFinite(x))) break
-        const next = best.v.map((x, i) => Math.round(clamp(x + clamp(delta[i], -45, 45), ...limits[i])))
-        if (next.every((x, i) => x === best.v[i])) break
-        const tried = await measure(next)
-        if (tried.error < best.error) best = tried
-        else {
-          const half = best.v.map((x, i) => Math.round((x + next[i]) / 2))
-          const again = half.every((x, i) => x === best.v[i]) ? null : await measure(half)
-          if (again && again.error < best.error) best = again
-          else break
+        // The sliders are not linear: on a tilted face a bold step overshoots. Then a more careful one is tried, which also turns towards what helps most.
+        let closer = null
+        for (const damping of [.08, .5, 3, 15]) {
+          const A = H.map(row => [...row]), b = g.map(([x]) => [x])
+          for (let i = 0; i < n; i++) { const scale = Math.max(H[i][i], 1e-8); A[i][i] += scale * damping; b[i][0] -= scale * .03 * (best.v[i] - start[i]) }
+          const delta = __views.linear(A, b).flat()
+          if (delta.some(x => !Number.isFinite(x))) break
+          const next = best.v.map((x, i) => Math.round(clamp(x + clamp(delta[i], -45, 45), ...limits[i])))
+          if (next.every((x, i) => x === best.v[i])) break
+          const tried = await measure(next)
+          if (tried.error < best.error) { closer = tried; break }
         }
+        if (!closer) break
+        const gain = best.error - closer.error
+        best = closer
+        if (gain < .001) break
       }
     } finally { model = whole; Object.assign(state, saved); render() }
     const better = best.error < first.error * .97 && best.error < first.error - .002

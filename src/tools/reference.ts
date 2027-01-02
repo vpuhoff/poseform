@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { z } from 'zod'
 import { MIME } from '../model-files.ts'
-import { describeEvaluation, describeFaceRefined, describeMatch, describeRefined, photoPoints, weakJoints, type Evaluation, type FaceRefined, type RawPhoto, type Refined, type ViewMatch } from '../report.ts'
+import { describeEvaluation, describeFaceRefined, describeMatch, describeRefined, photoPoints, weakJoints, type Evaluation, type FaceRefined, type RawPhoto, type Refined, type SeatContact, type ViewMatch } from '../report.ts'
 import { write, type Studio } from './shared.ts'
 
 type Photo = RawPhoto & { message: string }
@@ -54,12 +54,17 @@ export function registerReference(server: McpServer, studio: Studio) {
     if (!photos.some(p => p.recognised)) throw new Error(`Поза не перенесена. ${report}`)
     sources.photoFiles = given(path)
     if (target) await write(target, JSON.stringify(photoPoints(photos, joints), null, 1))
+    const off: { side: string; gap: number }[] = transferred ? await page.evaluate(() => window.__poseform.handsOffFace()) : []
+    const hands = off.map(h => `
+Кисть ${h.side} на фото у лица, а на модели в ${h.gap.toFixed(0)} см от него: по фото глубина не видна. Если она касается лица, вызовите place_hand с side: "${h.side}" и target: "cheek" (или chin, forehead), затем press_hand.`).join('')
+    const seat: SeatContact | null = transferred ? await page.evaluate(() => window.__poseform.footContact().seat) : null
+    const sits = seat?.floats ? `\nПоза сидячая, но сиденье висит в ${seat.gap.toFixed(0)} см над полом. Если человек сидит на полу, вызовите sit_on_floor до правки рук.` : ''
     let face = ''
     if (transferred && fit_face && photos.some(p => p.expression)) {
       try { face = '\n' + describeFaceRefined(await page.evaluate(() => window.__poseform.refineFace()) as FaceRefined) }
       catch (e) { face = `\nМимика не подогнана: ${(e as Error).message}` }
     }
-    return text(`${report}${target ? `\nТочки сохранены: ${target}` : ''}\n${transferred ? 'Поза перенесена на модель.' : 'Поза не переносилась.'}${face}`)
+    return text(`${report}${target ? `\nТочки сохранены: ${target}` : ''}\n${transferred ? 'Поза перенесена на модель.' : 'Поза не переносилась.'}${sits}${hands}${face}`)
   }))
 
   server.registerTool('evaluate_reference', {

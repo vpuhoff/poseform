@@ -249,3 +249,29 @@ test('press_hand leaves a hand that is far away as it was', () => {
   assert.throws(() => core.pressHand('R'), /дальше 5 см/)
   assert.deepEqual(core.file(), before)
 })
+
+test('sitOnFloor lowers a hovering seat with small turns and keeps the chest and the head', () => {
+  // The knees are drawn up and only the feet are on the floor, as after a photo of a person who sits.
+  core.reset({ example: false })
+  core.set({ thigh_L_lift: 125, thigh_R_lift: 125, knee_L_bend: 95, knee_R_bend: 95, lower__x: 15 })
+  assert.ok(core.footContact().seat.floats)
+  assert.ok(core.evaluatePose().problems.some(p => p.about === 'seat'))
+  const before = core.bones(), start = core.state(), r = core.sitOnFloor()
+  assert.ok(r.before.seat > 8 && r.after.seat < .7, JSON.stringify(r))
+  for (const gap of Object.values<number>(r.after.feet)) assert.ok(gap < .7, JSON.stringify(r))
+  for (const [id, v] of Object.entries<number>(r.changed)) if (!/^foot/.test(id)) assert.ok(Math.abs(v - Number(start[id])) <= 15, `${id}: ${start[id]} → ${v}`)
+  for (const name of ['Spine2', 'Head']) assert.ok(apart([{ ...before.find(b => b.name === name)!, position: [0, 0, 0] }], [{ ...bone(name), position: [0, 0, 0] }]).turned < 8, name)
+  assert.ok(!core.evaluatePose().problems.some(p => p.about === 'seat'))
+  assert.deepEqual(core.sitOnFloor().changed, {}) // a pose that sits is left alone
+})
+
+test('sitOnFloor refuses poses that do not sit on the floor and changes nothing', () => {
+  const both = (thigh: number, knee: number) => ({ thigh_L_lift: thigh, thigh_R_lift: thigh, knee_L_bend: knee, knee_R_bend: knee })
+  for (const values of [{}, both(88, 88), { ...both(100, 120), foot_L_flex: 25, foot_R_flex: 25, lower__x: 20 }, { root__x: -90 }]) {
+    core.reset({ example: false }); core.set(values as any)
+    const before = core.state()
+    assert.equal(core.footContact().seat.floats, false)
+    assert.throws(() => core.sitOnFloor(), /не похожа на сидящую/)
+    assert.deepEqual(core.state(), before)
+  }
+})

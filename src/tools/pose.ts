@@ -7,7 +7,7 @@ import { describe, GROUPS, groupOf, resolve, show } from '../controls.ts'
 import { flipBlend } from '../blender.ts'
 import { flipPoseFile } from '../flip.ts'
 import { fileSchema } from '../pose-file.ts'
-import { describeClashes, describePressed, describeResolved, type Clash, type Pressed, type Resolved, type Skeleton } from '../report.ts'
+import { describeClashes, describePressed, describeResolved, describeSeated, type Clash, type Pressed, type Resolved, type Seated, type Skeleton } from '../report.ts'
 import { getControls, json, apply, checkRegion, baseOf, baked, type Studio } from './shared.ts'
 
 /** Names of the places in contact.js. */
@@ -168,17 +168,20 @@ export function registerPose(server: McpServer, studio: Studio) {
 
   server.registerTool('place_hand', {
     title: 'Поставить кисть',
-    description: 'Подбирает плечо, локоть и запястье, чтобы ладонь легла на место на теле, не заходя внутрь и не выходя за пределы суставов из check_pose. Меняет обычные регуляторы этой руки одним шагом истории, для head_back и neck_back ещё и ключицу; пальцы не трогает. Если в ответе есть пересечения, вызовите resolve_intersections. Если место недостижимо, ставит как можно ближе и сообщает промах.',
+    description: 'Подбирает плечо, локоть и запястье, чтобы ладонь легла на место на теле, не заходя внутрь и не выходя за пределы суставов из check_pose. Меняет обычные регуляторы этой руки одним шагом истории, для head_back и neck_back ещё и ключицу; пальцы не трогает. Если в ответе есть пересечения, вызовите resolve_intersections. Если поза перенесена с фото, рука сохраняет вид с ракурса фото, а до места дотягивается в основном по глубине: так исправляют кисть, которая висит перед лицом. Если место недостижимо, ставит как можно ближе и сообщает промах.',
     inputSchema: {
       side: z.enum(['L', 'R']).describe('Рука модели'),
       target: z.union([z.enum(PLACES), z.object({ bone: z.string().describe('Например Spine0, Pelvis, Head, R_Thigh'), offset: z.array(z.number().min(-150).max(150)).length(3).describe('Сантиметры по осям кости: к левому боку модели, вверх, вперёд') })])
         .describe('Готовое место (hip, thigh, cheek — на стороне этой руки) или точка относительно кости'),
       palm: z.enum(['in', 'out', 'keep']).default('in').describe('in — ладонью к телу, out — тыльной стороной, keep — разворот не важен'),
+      keep_photo: z.boolean().optional().describe('true — держать локоть и предплечье как на фото, место при этом приблизительное; false — подбирать свободно. По умолчанию держится, если поза с фото и кисть так дотягивается до места'),
     },
     annotations: { destructiveHint: false, openWorldHint: false },
-  }, ({ side, target, palm }) => app.run(async page => {
-    const r: { miss: number; changed: Record<string, number>; clash: Clash[] } = await page.evaluate(a => window.__poseform.placeHand(...a), [side, target, palm] as const)
-    return text(`${r.miss < 3 ? 'Кисть на месте' : 'До места не дотянулась'}: промах ${r.miss.toFixed(1)} см.\nРегуляторы: ${json(r.changed)}\n${describeClashes(r.clash)}`)
+  }, ({ side, target, palm, keep_photo }) => app.run(async page => {
+    const r: { held: boolean; gap: number; miss: number; changed: Record<string, number>; clash: Clash[] } = await page.evaluate(a => window.__poseform.placeHand(...a), [side, target, palm, keep_photo] as const)
+    const placed = r.held && r.gap <= 3 ? `Рука сохранила вид с фото: до поверхности ${Math.max(0, r.gap).toFixed(1)} см, от середины места ${r.miss.toFixed(1)} см. Остаток закроет press_hand.`
+      : `${r.miss < 3 ? 'Кисть на месте' : 'До места не дотянулась'}: промах ${r.miss.toFixed(1)} см.${r.held ? '' : await page.evaluate(() => window.__poseform.status().base) === 'known' ? ' Вид руки с фото не сохранён, сверьте compare_reference.' : ''}`
+    return text(`${placed}\nРегуляторы: ${json(r.changed)}\n${describeClashes(r.clash)}`)
   }))
 
   server.registerTool('press_hand', {
@@ -194,9 +197,16 @@ export function registerPose(server: McpServer, studio: Studio) {
     return text(describePressed(r))
   }))
 
+  server.registerTool('sit_on_floor', {
+    title: 'Посадить на пол',
+    description: 'Опускает таз сидящей фигуры на пол, когда сиденье висит, а на полу только стопы: так бывает после переноса с фото. Чуть отклоняет таз и всё тело, сгибает колени и стопы, пока сиденье и стопы не окажутся на одной высоте; направление груди и головы почти сохраняет. Заметно поднятую стопу не опускает. Один шаг истории. Стоящую, лежащую позу, присед и позу на стуле не меняет, а сообщает об ошибке. Колени могут сдвинуться к рукам: после вызова проверьте check_intersections.',
+    inputSchema: {},
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, () => app.run(async page => text(describeSeated(await page.evaluate(() => window.__poseform.sitOnFloor()) as Seated))))
+
   server.registerTool('resolve_intersections', {
     title: 'Убрать пересечения рук',
-    description: 'Выводит кисти и предплечья из тела, одежды и другой руки, как можно меньше меняя позу: подбирает регуляторы и проверяет результат всей сеткой. Один шаг истории. Касания (до 3% части или 0,7 см) оставляет. Ноги не двигает.',
+    description: 'Выводит кисти и предплечья из тела, одежды и другой руки, как можно меньше меняя позу: подбирает регуляторы и проверяет результат всей сеткой. На позе с фото сохраняет вид руки с ракурса главного фото и двигает её в основном по глубине: рука, которая обхватывает голени, выходит перед ними, а не поверх коленей; при этом может податься вперёд ключица. Один шаг истории. Касания (до 3% части или 0,7 см) оставляет. Ноги не двигает.',
     inputSchema: { side: z.enum(['L', 'R', 'both']).default('both') },
     annotations: { destructiveHint: false, openWorldHint: false },
   }, ({ side }) => app.run(async page => {

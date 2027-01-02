@@ -142,6 +142,62 @@ test('a person seen from the back is turned from the hips, not twisted in the wa
   assert.ok(front[2] > .999, `${front}`)
 })
 
+/** The body of the photos turned around its own axis, with ears over a neck that leans forward and to the left. */
+const LEAN = [.15, .9, .41]
+function leaning(turned: number, cameras: number[]) {
+  const a = turned * Math.PI / 180, body: Record<number, number[]> = { ...BODY, 11: [.18, .45, 0], 12: [-.18, .45, 0], 24: [-.1, 0, 0] }, ears = LEAN.map((v, i) => v * .2 + [0, .45, 0][i])
+  Object.assign(body, { 0: [ears[0], ears[1] - .03, ears[2] + .1], 7: [ears[0] + .07, ears[1], ears[2]], 8: [ears[0] - .07, ears[1], ears[2]] })
+  const original = { ...BODY }
+  Object.assign(BODY, Object.fromEntries(Object.entries(body).map(([i, [x, y, z]]) => [i, [x * Math.cos(a) + z * Math.sin(a), y, z * Math.cos(a) - x * Math.sin(a)]])))
+  try { return cameras.map(yaw => photo(yaw)) } finally { for (const i of Object.keys(BODY)) delete BODY[+i]; Object.assign(BODY, original) }
+}
+/** Shows a recognised pose on the built-in model and reads where the hips face and where the eyes are from the shoulders. */
+const shown = (pose: any) => app.run(page => page.evaluate(pose => {
+  const P = (window as any).__poseform, { B, rotate, sub, mix, unit } = (0, eval)('({ B, rotate, sub, mix, unit })')
+  P.apply({ ...P.defaults(), sex: 0 }, pose)
+  const front = rotate(B.Pelvis.q, [0, 0, 1]), ear = (q => rotate(q, [0, B.L_Eye.rest[1] - B.Head.rest[1], 0]))(B.Head.q)
+  const ears = [0, 1, 2].map(i => B.Head.pos[i] + ear[i]), neck = unit(sub(ears, mix(B.L_UpperArm.pos, B.R_UpperArm.pos, .5)))
+  const broken = P.checkPose(false, 'body').found.filter((f: any) => f.broken && /Neck|Head|Spine/.test(f.bone)).map((f: any) => `${f.bone} ${f.axis}`)
+  P.history(-1, 1)
+  return { yaw: Math.atan2(front[0], front[2]) * 180 / Math.PI, neck, broken }
+}, pose))
+
+test('photos from several sides turn the hips and lean the neck; one photo or the same side twice do not', async () => {
+  const { pose } = await recognise(leaning(28, [0, 75, -50]))
+  assert.equal(pose.depth, true)
+  const a = 28 * Math.PI / 180, want = [LEAN[0] * Math.cos(a) + LEAN[2] * Math.sin(a), LEAN[1], LEAN[2] * Math.cos(a) - LEAN[0] * Math.sin(a)]
+  // The head bows along with the neck: held upright it would ask the neck for more than it can do.
+  const many = await shown({ ...pose, head: [Math.asin(want[2]), 0, -Math.asin(want[0])] })
+  assert.ok(Math.abs(many.yaw - 28) < 6, `hips: ${many.yaw}`)
+  const off = (a: number[], b: number[]) => Math.acos(a.reduce((s, v, i) => s + v * b[i], 0) / Math.hypot(...a) / Math.hypot(...b)) * 180 / Math.PI
+  assert.ok(off(pose.neck, want) < 10, `measured neck: ${off(pose.neck, want)}`) // the detector here flattens depth by half
+  assert.ok(off(many.neck, pose.neck) < 5, `neck of the model: ${off(many.neck, pose.neck)}`)
+  const without = await shown({ ...pose, neck: undefined, head: [Math.asin(want[2]), 0, -Math.asin(want[0])] })
+  assert.ok(off(without.neck, pose.neck) > 10, `without the ears: ${off(without.neck, pose.neck)}`)
+  assert.deepEqual(many.broken, [])
+  for (const cameras of [[0], [0, 8]]) {
+    const { pose } = await recognise(leaning(28, cameras))
+    assert.ok(!pose.depth && !pose.neck)
+    assert.ok(Math.abs((await shown(pose)).yaw) < 1)
+  }
+  // A pose saved before these fields existed is shown as it was.
+  const { depth, neck, ...older } = pose
+  assert.ok(Math.abs((await shown(older)).yaw) < 1)
+})
+
+test('the turn of the head comes from the matrix of the face, also away from the middle of the picture', async () => {
+  const heads = await app.run(page => page.evaluate(() => {
+    const { headFrom, turn, axis, rotate, align, unit, X, Y, Z } = (0, eval)('({ headFrom, turn, axis, rotate, align, unit, X, Y, Z })')
+    const q = turn(axis(Z, .4), turn(axis(Y, -.3), axis(X, .5)))
+    return [[0, 0, -40], [12, 15, -40]].map(at => {
+      // A camera that looks at the middle of the picture sees a face near the edge turned by the angle to it.
+      const seen = turn(align([0, 0, -1], unit(at)), q)
+      return headFrom([X, Y, Z].flatMap(v => [...rotate(seen, v), 0]).concat(at, 1))
+    })
+  }))
+  for (const head of heads) [.5, -.3, .4].forEach((v, i) => assert.ok(Math.abs(head[i] - v) < 1e-6, `${head}`))
+})
+
 test('known camera angles are kept, and the pose is turned to match them', async () => {
   const { result, pose } = await recognise([photo(30, .5, [], 15), photo(120), photo(-90)], true, [30, 120, -90])
   assert.deepEqual(result.photos.map((p: any) => p.view.yaw), [30, 120, -90])

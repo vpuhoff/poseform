@@ -169,6 +169,18 @@ test('check_contact measures whether each sole meets the floor', async () => {
   await ok('reset_controls', { include_general: true })
 })
 
+test('sit_on_floor seats a hovering figure in one step of history', async () => {
+  await ok('reset_controls', { include_general: true })
+  await fails('sit_on_floor', {}, /не похожа на сидящую/)
+  await ok('set_controls', { values: { body: 0, hands: 0, face: 0, thigh_both_lift: 125, knee_both_bend: 95 } })
+  const start = await state()
+  assert.match((await ok('check_contact')).text, /сиденье висит в \d+\.\d см над полом/)
+  assert.match((await ok('sit_on_floor')).text, /^До пола, см: таз \d+\.\d → 0\.\d/)
+  assert.match((await ok('check_contact')).text, /Обе стопы касаются пола[^]*Таз: сидит на полу/)
+  await ok('history', { action: 'undo' }); assert.deepEqual(await state(), start)
+  await ok('reset_controls', { include_general: true })
+})
+
 test('check_pose finds broken and twisted joints and changes nothing', async () => {
   await ok('reset_controls', { include_general: true })
   assert.match((await ok('check_pose')).text, /^Сломанных и перекрученных суставов нет/) // the example

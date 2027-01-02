@@ -54,9 +54,12 @@ const WAYS = [['к левому боку модели', 'к правому бо�
 const shift = (v: V, least = .3) => v.map((x, i) => ({ size: Math.abs(x), word: WAYS[i][x > 0 ? 0 : 1] })).filter(p => p.size >= least).sort((a, b) => b.size - a.size).map(p => `${p.word} ${p.size.toFixed(1)}`).join(', ')
 
 export interface FootContact { side: 'L' | 'R'; gap: number; heel: number; toe: number; ankle: number; touch: boolean; stance: 'sole' | 'toe' | 'heel' | 'edge' | 'air'; verts: number }
-export interface GroundContact { feet: FootContact[]; floor: number; support: string; height: number; hints: string[] }
+/** sits: folded up with the trunk behind the feet, so only a seat on the floor can hold it; floats: and the seat is in the air. */
+export interface SeatContact { gap: number; touch: boolean; sits: boolean; floats: boolean }
+export interface GroundContact { feet: FootContact[]; seat: SeatContact; floor: number; support: string; height: number; hints: string[] }
 const STANCE: Record<FootContact['stance'], string> = { sole: 'подошва', toe: 'носок', heel: 'пятка', edge: 'ребро', air: 'нет' }
-export function describeContact({ feet, floor, support, height, hints }: GroundContact, side: 'L' | 'R' | 'both' = 'both') {
+const floating = (seat: SeatContact) => `поза сидячая, но сиденье висит в ${seat.gap.toFixed(1)} см над полом. Посадит sit_on_floor`
+export function describeContact({ feet, seat, floor, support, height, hints }: GroundContact, side: 'L' | 'R' | 'both' = 'both') {
   const shown = feet.filter(f => side === 'both' || f.side === side)
   const line = (f: FootContact) => {
     if (!f.verts) return `${f.side}: на сетке нет вершин стопы.`
@@ -69,6 +72,7 @@ export function describeContact({ feet, floor, support, height, hints }: GroundC
     `Пол: нижняя точка сетки ${floor.toFixed(1)} см${support ? ` (${support})` : ''}. Высота тела ${height} см.`,
     ...shown.map(line),
     hold,
+    ...(side !== 'both' || !seat.sits ? [] : [seat.floats ? `Таз: ${floating(seat)}` : `Таз: сидит на полу, зазор ${seat.gap.toFixed(1)} см.`]),
     ...hints.filter(h => side === 'both' || h.includes(` ${side} `)),
   ].join('\n')
 }
@@ -150,7 +154,7 @@ export function describePoseCheck({ found, checked, part = 'all', faceChecked, v
 }
 
 export interface PoseParts { pose: PoseCheck; clashes: Clash[]; contact: GroundContact }
-export type Problem = { severity: 'error' | 'warning' } & ({ about: 'joint'; issue: PoseIssue } | { about: 'clash'; clash: Clash } | { about: 'foot'; foot: FootContact })
+export type Problem = { severity: 'error' | 'warning' } & ({ about: 'joint'; issue: PoseIssue } | { about: 'clash'; clash: Clash } | { about: 'foot'; foot: FootContact } | { about: 'seat'; seat: SeatContact })
 /** A foot this close to the floor, in centimetres, was most likely meant to stand on it. */
 const HOVER = 2
 /**
@@ -163,6 +167,7 @@ export function evaluatePose({ pose, clashes, contact }: PoseParts): { valid: bo
     ...clashes.filter(c => c.depth >= .7).sort((a, b) => b.share * b.depth - a.share * a.depth)
       .map(clash => ({ severity: clash.matters ? 'error' as const : 'warning' as const, about: 'clash' as const, clash })),
     ...contact.feet.filter(f => f.verts && !f.touch && f.gap <= HOVER).map(foot => ({ severity: 'warning' as const, about: 'foot' as const, foot })),
+    ...(contact.seat.floats ? [{ severity: 'warning' as const, about: 'seat' as const, seat: contact.seat }] : []),
   ]
   const errors = problems.filter(p => p.severity === 'error')
   return { valid: !errors.length, problems: [...errors, ...problems.filter(p => p.severity === 'warning')] }
@@ -170,7 +175,7 @@ export function evaluatePose({ pose, clashes, contact }: PoseParts): { valid: bo
 
 export function describeQuality(parts: PoseParts) {
   const { pose, contact } = parts, { valid, problems } = evaluatePose(parts)
-  const line = (p: Problem) => p.about === 'joint' ? issueLine(p.issue, pose.scattered) : p.about === 'clash' ? clashLine(p.clash)
+  const line = (p: Problem) => p.about === 'joint' ? issueLine(p.issue, pose.scattered) : p.about === 'clash' ? clashLine(p.clash) : p.about === 'seat' ? `Pelvis: ${floating(p.seat)}`
     : `${p.foot.side}_Foot: стопа висит в ${p.foot.gap.toFixed(1)} см над полом. Если она должна стоять, опустите её и проверьте check_contact`
   const list = (severity: Problem['severity'], title: string) => { const own = problems.filter(p => p.severity === severity); return own.length ? [`${title} (${own.length}):`, ...own.map(line)] : [] }
   const foot = (f: FootContact) => `${f.side} ${!f.verts ? 'без сетки' : f.touch ? STANCE[f.stance] : `в воздухе, ${f.gap.toFixed(1)} см`}`
@@ -179,7 +184,7 @@ export function describeQuality(parts: PoseParts) {
     ...list('error', 'Ошибки'), ...list('warning', 'Предупреждения, проверьте рендером'),
     ...poseTips(pose),
     ...(problems.some(p => p.about === 'clash' && p.clash.matters && /кисть|предплечье/.test(p.clash.part)) ? ['Кисти и предплечья выводит из тела resolve_intersections: вызывайте его последним, после правки суставов.'] : []),
-    `Опора стоп: ${contact.feet.map(foot).join('; ')}.`,
+    `Опора стоп: ${contact.feet.map(foot).join('; ')}.${contact.seat.sits ? ` Таз: ${contact.seat.touch ? 'на полу' : `в ${contact.seat.gap.toFixed(1)} см над полом`}.` : ''}`,
     `Проверено: суставов ${pose.checked}, костей лица ${pose.faceChecked ?? 0}, пересечения рук и ног, опора стоп. Равновесие, сходство с фото и замысел не проверяются: смотрите рендер.`,
   ].join('\n')
 }
@@ -192,6 +197,17 @@ export function describePressed({ side, back, before, after, moved, turned, chan
     `До тела, см (минус — внутри): ${Object.keys(after).map(k => `${k} ${n(before[k])} → ${n(after[k])}`).join(', ')}.`,
     ...(off.length ? [`Не касаются: ${off.join(', ')}.`] : []),
     ...(back ? ['Кисть повёрнута к телу тыльной стороной: прижата ею, а не ладонью.'] : []),
+    `Регуляторы: ${JSON.stringify(changed)}`, describeClashes(clash),
+  ].join('\n')
+}
+
+export interface Seated { before: { seat: number; feet: Record<string, number> }; after: { seat: number; feet: Record<string, number> }; planted: string[]; changed: Record<string, number>; clash: Clash[] }
+export function describeSeated({ before, after, planted, changed, clash }: Seated) {
+  const n = (v: number) => v.toFixed(1), raised = Object.keys(after.feet).filter(s => !planted.includes(s))
+  return [
+    Object.keys(changed).length ? `До пола, см: таз ${n(before.seat)} → ${n(after.seat)}, ${planted.map(s => `стопа ${s} ${n(before.feet[s])} → ${n(after.feet[s])}`).join(', ')}.` : 'Поза уже сидит на полу и не изменена.',
+    ...(raised.length ? [`Поднятая стопа ${raised.join(', ')} не опускалась.`] : []),
+    ...(after.seat > 1.5 ? ['Полностью посадить не удалось: проверьте сгиб коленей и таза.'] : []),
     `Регуляторы: ${JSON.stringify(changed)}`, describeClashes(clash),
   ].join('\n')
 }
