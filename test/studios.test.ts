@@ -73,6 +73,34 @@ test('studios share a browser, an unused one gives its place, a busy one does no
   } finally { await Promise.all([a, b, c].map(s => s.close())) }
 })
 
+test('with waiting, studios take turns on one place in the order they came', async () => {
+  const shared = new SharedBrowser({ headless: true, limit: 1, wait: 30_000 }), studios = [0, 1, 2].map(() => new PoseformApp(shared)), [a, b, c] = studios
+  const order: string[] = [], job = (app: PoseformApp, name: string) => app.run(async () => {
+    assert.equal(studios.filter(s => s.opened).length <= 1, true)
+    order.push(name); await new Promise(r => setTimeout(r, 100))
+  })
+  try {
+    await Promise.all([job(a, 'a1'), job(a, 'a2'), job(b, 'b'), job(c, 'c')])
+    assert.deepEqual(order, ['a1', 'a2', 'b', 'c'])
+    assert.deepEqual(studios.map(s => s.opened), [false, false, true])
+    await job(a, 'a3') // at once after another one: no pause is needed
+  } finally { await Promise.all(studios.map(s => s.close())) }
+})
+
+test('waiting for a place ends, and the place is not lost', async () => {
+  const shared = new SharedBrowser({ headless: true, limit: 1, wait: 300 }), [a, b] = [0, 1].map(() => new PoseformApp(shared))
+  let free = () => {}
+  const hold = new Promise<void>(ok => { free = ok })
+  try {
+    await browserOf(a)
+    const work = a.run(() => hold)
+    await assert.rejects(browserOf(b), /место не освободилось за/)
+    free(); await work
+    await browserOf(b)
+    assert.deepEqual([a.opened, b.opened], [false, true])
+  } finally { free(); await Promise.all([a, b].map(s => s.close())) }
+})
+
 test('an unused page closes by itself, and the last one takes the browser with it', async () => {
   const shared = new SharedBrowser({ headless: true, idle: 300 }), app = new PoseformApp(shared)
   const browser = (await browserOf(app))!

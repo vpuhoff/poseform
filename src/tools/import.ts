@@ -1,7 +1,7 @@
 // Tools that bring in models and saved poses, and look into packages.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { readFile, stat } from 'node:fs/promises'
-import { basename, extname, resolve as absolute } from 'node:path'
+import { basename, extname } from 'node:path'
 import { z } from 'zod'
 import { changed, resolve, SEX, show, type Value } from '../controls.ts'
 import { readBlend } from '../blender.ts'
@@ -58,7 +58,7 @@ async function applyPoseFile(page: Page, path: string, data: z.infer<typeof file
 }
 
 async function readPosePath(path: string) {
-  const file = absolute(path), ext = extname(file).toLowerCase()
+  const file = path, ext = extname(file).toLowerCase()
   if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
   if (ext === '.json') {
     const parsed = fileSchema.safeParse(JSON.parse(await readFile(file, 'utf8')))
@@ -91,7 +91,7 @@ export function registerImport(server: McpServer, studio: Studio) {
     inputSchema: { path: z.string(), keep: keepSchema },
     annotations: { destructiveHint: false, openWorldHint: false },
   }, ({ path, keep }) => app.run(async page => {
-    const parsed = fileSchema.safeParse(JSON.parse(await readFile(absolute(path), 'utf8')))
+    const parsed = fileSchema.safeParse(JSON.parse(await readFile(studio.path(path), 'utf8')))
     if (!parsed.success) throw new Error('Это не файл позы Poseform: ' + z.prettifyError(parsed.error))
     return text(await applyPoseFile(page, path, parsed.data, false, keep))
   }))
@@ -109,7 +109,7 @@ export function registerImport(server: McpServer, studio: Studio) {
     },
     annotations: { destructiveHint: false, openWorldHint: false },
   }, async ({ path, action, frame, armature, mirror, keep }) => {
-    const file = absolute(path)
+    const file = studio.path(path)
     if (extname(file).toLowerCase() !== '.blend') throw new Error('Нужен файл .blend')
     if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
     const { pose, report } = await readBlend(file, { action, frame, armature })
@@ -134,7 +134,7 @@ export function registerImport(server: McpServer, studio: Studio) {
     inputSchema: { path: z.string().describe('Файл .package') },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async ({ path }) => {
-    const file = absolute(path)
+    const file = studio.path(path)
     if (extname(file).toLowerCase() !== '.package') throw new Error('Нужен файл .package')
     if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
     return text(describeInspect(await inspectPackage(file)))
@@ -149,7 +149,7 @@ export function registerImport(server: McpServer, studio: Studio) {
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async ({ path, kind }) => {
-    const file = absolute(path)
+    const file = studio.path(path)
     if (extname(file).toLowerCase() !== '.package') throw new Error('Нужен файл .package')
     if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
     const report = await checkPackage(file, kind)
@@ -169,7 +169,7 @@ export function registerImport(server: McpServer, studio: Studio) {
     },
     annotations: { destructiveHint: false, openWorldHint: false },
   }, async ({ path, clip, tick, mirror, keep }) => {
-    const file = absolute(path)
+    const file = studio.path(path)
     if (extname(file).toLowerCase() !== '.package') throw new Error('Нужен файл .package')
     if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
     const { pose, report } = await readPackage(file, { clip, mirror, tick })
@@ -191,7 +191,7 @@ export function registerImport(server: McpServer, studio: Studio) {
     },
     annotations: { destructiveHint: false, openWorldHint: false },
   }, ({ path, parts }) => app.run(async page => {
-    const { file, data, keepSex, note } = await readPosePath(path)
+    const { file, data, keepSex, note } = await readPosePath(studio.path(path))
     const loaded = await applyPoseFile(page, file, data, keepSex, keepExcept(parts)) + note
     if (extname(file).toLowerCase() === '.blend') {
       sources.lastBlend = file
@@ -210,7 +210,7 @@ export function registerImport(server: McpServer, studio: Studio) {
     },
     annotations: { destructiveHint: false, openWorldHint: false },
   }, ({ path, textures }) => app.run(async page => {
-    const r = await studio.loadModel(page, path, Object.fromEntries(Object.entries(textures).filter(([, p]) => p).map(([role, p]) => [role, absolute(p!)])))
+    const r = await studio.loadModel(page, studio.path(path), Object.fromEntries(Object.entries(textures).filter(([, p]) => p).map(([role, p]) => [role, studio.path(p!)])))
     return text([
       `Загружено: ${r.name}, рост ${r.height.toFixed(2)} м, вершин ${r.vertices}. Поза сохранена.`,
       `Части: ${r.meshes.map((m: { name: string }) => m.name).join(', ')}`,

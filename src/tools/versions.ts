@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { SEX } from '../controls.ts'
 import { describeDiff, diffPoses, type Shown } from '../pose-diff.ts'
 import { KEPT, versionName, type Content, type Listed, type Saved } from '../versions.ts'
-import { baseOf, checkRegion, checkTarget, content, toView, viewSchema, when, write, type Studio } from './shared.ts'
+import { baseOf, checkRegion, content, toView, viewSchema, when, write, type Studio } from './shared.ts'
 
 const refSchema = z.string().describe('Имя версии, номер автоснимка из list_versions или last — последний автоснимок')
 
@@ -80,7 +80,7 @@ export function registerVersions(server: McpServer, studio: Studio) {
     annotations: { destructiveHint: false, openWorldHint: false },
   }, ({ a, b, views, focus, save_path, overwrite }) => app.run(async page => {
     if (focus) await checkRegion(page, focus.region)
-    const file = save_path && await checkTarget(save_path, '.jpg', overwrite)
+    const file = save_path && await studio.target(save_path, '.jpg', overwrite)
     const pick = async (ref: string) => ref.trim() === 'current' ? { id: 'текущая поза', saved: await content(page) as Content } : store.get(ref)
     const sides = [await pick(a), await pick(b)]
     const r: { shown: Shown[]; shot: { data: string; width: number; height: number } } = await page.evaluate(([list, shot]) => window.__poseform.compareVersions(list, shot), [

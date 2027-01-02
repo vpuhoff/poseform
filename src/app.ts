@@ -59,7 +59,9 @@ export class PoseformApp implements Tenant {
       try { return await job(page) } finally { await this.#save(page) }
     }).finally(() => {
       this.#usedAt = Date.now()
-      if (!--this.#jobs && this.#browser.idle) this.#idle = setTimeout(() => { void this.rest() }, this.#browser.idle).unref()
+      if (--this.#jobs) return
+      if (this.#browser.idle) this.#idle = setTimeout(() => { void this.rest() }, this.#browser.idle).unref()
+      this.#browser.freed()
     })
     this.#queue = result.catch(() => {})
     return result
@@ -105,8 +107,8 @@ export class PoseformApp implements Tenant {
   /** The page was closed for idling and nobody has needed it since. */
   get resting() { return this.#gone === 'idle' && !this.opened }
 
-  /** How long nobody has used the page, ms; 0 while a tool is at work. */
-  get unused() { return this.#jobs || !this.opened ? 0 : Date.now() - this.#usedAt }
+  /** How long nobody has used the page, ms, at least 1; 0 while a tool is at work. */
+  get unused() { return this.#jobs || !this.opened ? 0 : Math.max(1, Date.now() - this.#usedAt) }
 
   /** Frees the memory of an unused page. The next tool opens it again as it was. */
   rest(): Promise<void> {

@@ -1,14 +1,14 @@
 // Tools that change the pose by hand.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { stat } from 'node:fs/promises'
-import { extname, resolve as absolute } from 'node:path'
+import { extname } from 'node:path'
 import { z } from 'zod'
 import { describe, GROUPS, groupOf, resolve, show } from '../controls.ts'
 import { flipBlend } from '../blender.ts'
 import { flipPoseFile } from '../flip.ts'
 import { fileSchema } from '../pose-file.ts'
 import { describeClashes, describePressed, describeResolved, type Clash, type Pressed, type Resolved, type Skeleton } from '../report.ts'
-import { getControls, json, apply, checkTarget, checkRegion, baseOf, baked, type Studio } from './shared.ts'
+import { getControls, json, apply, checkRegion, baseOf, baked, type Studio } from './shared.ts'
 
 /** Names of the places in contact.js. */
 const PLACES = ['lower_back', 'upper_back', 'hip', 'hip_front', 'hip_back', 'belly', 'chest', 'opposite_chest', 'thigh', 'neck_back', 'head_back', 'cheek', 'chin', 'forehead'] as const
@@ -110,11 +110,11 @@ export function registerPose(server: McpServer, studio: Studio) {
         return text(`Поза отражена слева направо. Повторный flip_pose вернёт исходную. Регуляторы начинаются с нуля: отражение уже в костях.`)
       })
     }
-    const file = absolute(path)
+    const file = studio.path(path, !out)
     if (extname(file).toLowerCase() !== '.blend') throw new Error('Нужен файл .blend')
     if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
     let target = file
-    if (out) target = await checkTarget(out, '.blend', overwrite)
+    if (out) target = await studio.target(out, '.blend', overwrite)
     else if (!overwrite) throw new Error(`Файл уже есть: ${file}. Для замены передайте overwrite: true или укажите out`)
     const { report } = await flipBlend(file, { out: out ? target : undefined, armature })
     const hands = report?.L_Hand && report.R_Hand ? ` Кисти: L ${report.L_Hand.join(', ')}, R ${report.R_Hand.join(', ')}.` : ''

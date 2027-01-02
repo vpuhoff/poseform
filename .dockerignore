@@ -1,0 +1,14 @@
+.git
+.agents
+.claude
+.codex
+.cursor
+.mcp.json
+node_modules
+output
+poses
+sessions
+test
+**/__pycache__
+*.blend
+.env*

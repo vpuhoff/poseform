@@ -1,5 +1,6 @@
 // What the tool modules have in common: the studio, answers, files and camera angles.
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { existsSync } from 'node:fs'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve as absolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,6 +8,7 @@ import { z } from 'zod'
 import { PoseformApp } from '../app.ts'
 import { SharedBrowser } from '../browser.ts'
 import { SEX, type Control } from '../controls.ts'
+import { FileLinks, FileStore, inside } from '../files.ts'
 import { installModel } from '../model-files.ts'
 import type { PoseFile } from '../parts.ts'
 import { SessionStore } from '../session.ts'
@@ -14,6 +16,11 @@ import { Autosave, VersionStore, type Content, type Saved, type Sources } from '
 import type { Page } from 'playwright'
 
 const DATA = absolute(process.env.POSEFORM_DATA || fileURLToPath(new URL('../../sessions', import.meta.url)))
+
+/** The server is on another machine: clients see only the files of their studio and send them through upload_file. */
+export const REMOTE = process.env.POSEFORM_REMOTE === '1'
+/** Models that come with the server; a remote client may read them too. */
+const MODELS = fileURLToPath(new URL('../../models', import.meta.url))
 
 /** A setting from the environment: a number not below `min`. */
 function setting(name: string, fallback: number, min: number) {
@@ -38,6 +45,8 @@ export class Studio {
   readonly sources: Sources = { customDae: '', customTextures: {}, photoFiles: [], lastBlend: '' }
   readonly store: VersionStore
   readonly app: PoseformApp
+  /** Files sent by the client and made for it. */
+  readonly files: FileStore
   #autosave: Autosave
   #session: SessionStore
 
@@ -46,10 +55,23 @@ export class Studio {
     // The studio without a name keeps its poses where they were before there were others.
     const dir = name ? join(DATA, 'studios', name) : DATA
     this.store = new VersionStore(dir)
+    this.files = new FileStore(join(dir, 'files'))
     this.#session = new SessionStore(dir)
     this.#autosave = new Autosave(this.store, () => this.sources)
     this.app = new PoseformApp(browser, { autosave: this.#autosave, restore: page => this.#restore(page), park: page => this.#park(page) }, name)
   }
+
+  /** The file a client means. On a remote server it must be in the folder of the studio, or, to read only, among the built-in models. */
+  path(path: string, write = false) {
+    if (!REMOTE) return absolute(path)
+    const file = absolute(this.files.dir, path)
+    if (!inside(this.files.dir, file) && (write || !inside(MODELS, file))) throw new Error(`Сервер удалённый и видит только файлы своей студии, а не ${path}. ${write ? 'Укажите простое имя, например pose.blend, и заберите файл через download_file' : 'Отправьте файл через upload_file и укажите его имя'}`)
+    if (!write && !existsSync(file)) throw new Error(`В студии нет файла ${path}. Отправьте его через upload_file; что уже есть, показывает list_files`)
+    return file
+  }
+
+  /** The file to write to, checked before the work starts. */
+  target(path: string, ext: string, overwrite: boolean) { return checkTarget(this.path(path, true), ext, overwrite) }
 
   /** An answer of a tool, after what the agent has to know about the studio itself. */
   text = (value: string): CallToolResult => {
@@ -138,11 +160,16 @@ export class Studio {
 }
 
 const browser = new SharedBrowser({
-  headless: process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1',
-  idle: setting('POSEFORM_IDLE_MINUTES', 30, 0) * 60_000,
-  limit: setting('POSEFORM_MAX_STUDIOS', 8, 1),
+  headless: REMOTE || process.argv.includes('--headless') || process.env.POSEFORM_HEADLESS === '1',
+  // A remote server is meant to be small and to fall asleep: one page at a time, and not for long.
+  idle: setting('POSEFORM_IDLE_MINUTES', REMOTE ? 3 : 30, 0) * 60_000,
+  limit: setting('POSEFORM_MAX_STUDIOS', REMOTE ? 1 : 8, 1),
+  wait: setting('POSEFORM_WAIT_SECONDS', REMOTE ? 100 : 0, 0) * 1000,
 })
 const studios = new Map<string, Studio>()
+
+export const links = new FileLinks(DATA)
+export const FILE_LIMIT = setting('POSEFORM_MAX_FILE_MB', 200, 1) * 1e6
 
 /** One case only: some disks do not tell Alice from alice. */
 export function studioName(raw: string) {
@@ -170,7 +197,7 @@ export async function apply(page: Page, state: Record<string, number | boolean>,
   await page.evaluate(([s, p, hasPose]) => window.__poseform.apply(s, hasPose ? p : undefined), [state, pose ?? null, pose !== undefined] as const)
 }
 
-export async function checkTarget(path: string, ext: string, overwrite: boolean) {
+async function checkTarget(path: string, ext: string, overwrite: boolean) {
   const file = absolute(path)
   if (extname(file).toLowerCase() !== ext) throw new Error(`Имя файла должно заканчиваться на ${ext}`)
   if (!overwrite && await stat(file).catch(() => null)) throw new Error(`Файл уже есть: ${file}. Для замены передайте overwrite: true`)

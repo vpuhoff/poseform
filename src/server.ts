@@ -8,7 +8,8 @@ import { registerImport } from './tools/import.ts'
 import { registerReference } from './tools/reference.ts'
 import { registerExport } from './tools/export.ts'
 import { registerVersions } from './tools/versions.ts'
-import { closeStudios, studio, studioName } from './tools/shared.ts'
+import { registerFiles } from './tools/files.ts'
+import { closeStudios, FILE_LIMIT, links, REMOTE, studio, studioName } from './tools/shared.ts'
 
 const INSTRUCTIONS = `Управление Poseform — 3D-студией поз. Как правильно пользоваться сервером, читайте инструментом docs: без аргументов он отдаёт GUIDE.md. Порядок работы: docs → status → list_controls → set_controls → render → правки.
 Куда сдвинется кисть или стопа от регулятора, показывает get_pose с effects; итоговые углы костей — get_pose. Касается ли стопа пола — check_contact, без рендера. Сломанные и перекрученные суставы и искажения лица ищет check_pose. Все эти проверки вместе с пересечениями за один вызов — evaluate_pose. Поставить ладонь на тело — place_hand, закрыть небольшой зазор между кистью и телом — press_hand, проверить, не ушла ли она внутрь, — check_intersections, вывести наружу, почти не меняя позу, — resolve_intersections.
@@ -18,16 +19,21 @@ const INSTRUCTIONS = `Управление Poseform — 3D-студией поз
 L и R — стороны самой модели, не зрителя: на виде front левая рука модели справа на картинке.
 Знак углов проще проверить рендером. Позу смотрите минимум с двух ракурсов: по одному глубина не видна.`
 
+const FILES = REMOTE
+  ? `\nСервер удалённый: файлов на машине клиента он не видит. Модель, фото, .blend и .package сначала отправьте через upload_file (он даёт команду curl), затем укажите то же имя в load_model, load_reference и других. Экспорт сохраняйте под простым именем (pose.blend) и забирайте через download_file. Что лежит в студии — list_files. Сервер мог спать или обслуживать другого: первый ответ бывает дольше обычного, поза сохраняется.`
+  : ''
+
 /** `name` is the studio from the address; without it the common one. */
 function createServer(name?: string) {
   const its = studio(name)
-  const server = new McpServer({ name: 'poseform', version: '0.1.0' }, { instructions: INSTRUCTIONS })
+  const server = new McpServer({ name: 'poseform', version: '0.1.0' }, { instructions: INSTRUCTIONS + FILES })
   registerPose(server, its)
   registerInspect(server, its)
   registerImport(server, its)
   registerReference(server, its)
   registerExport(server, its)
   registerVersions(server, its)
+  if (bind) registerFiles(server, its)
   return server
 }
 
@@ -41,7 +47,7 @@ function flag(name: string) {
 
 function httpListen() {
   const raw = flag('--http')
-  if (raw === undefined && !process.argv.includes('--http') && process.env.POSEFORM_HTTP !== '1') return null
+  if (raw === undefined && !process.argv.includes('--http') && process.env.POSEFORM_HTTP !== '1' && !REMOTE) return null
   const bind = raw || process.env.POSEFORM_HTTP_BIND || ''
   const portFlag = flag('--port') || process.env.POSEFORM_HTTP_PORT
   let host = DEFAULT_HTTP_HOST, port = Number(portFlag || DEFAULT_HTTP_PORT)
@@ -54,6 +60,7 @@ function httpListen() {
     else host = bind
   }
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`Некорректный порт HTTP: ${portFlag || bind}`)
+  if (REMOTE && !process.env.POSEFORM_MCP_TOKEN) throw new Error('POSEFORM_REMOTE=1: задайте POSEFORM_MCP_TOKEN, иначе студией сможет управлять любой, кто знает адрес')
   return { host, port, token: process.env.POSEFORM_MCP_TOKEN }
 }
 
@@ -71,7 +78,7 @@ process.on('SIGINT', shutdown).on('SIGTERM', shutdown)
 const bind = httpListen()
 if (bind) {
   // -p agents come and go; closing stdin must not stop the studio.
-  http = await listenHttp({ ...bind, createServer, studioName })
+  http = await listenHttp({ ...bind, createServer, studioName, stream: !REMOTE, files: { links, limit: FILE_LIMIT, store: name => studio(name).files } })
 } else {
   process.stdin.on('end', shutdown).on('close', shutdown)
   await createServer().connect(new StdioServerTransport())

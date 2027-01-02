@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { changed, SEX } from '../controls.ts'
 import { describeClashes, describeContact, describeEffects, describePose, describePoseCheck, describeQuality, ENDS, type Clash, type Effect, type GroundContact, type PoseCheck, type PoseParts, type Skeleton } from '../report.ts'
-import { when, getControls, json, checkTarget, write, type Status, type Studio, baseOf, MALE_DAE } from './shared.ts'
+import { when, getControls, json, write, type Status, type Studio, baseOf, MALE_DAE } from './shared.ts'
 
 const DOCS = {
   guide: { file: 'GUIDE.md', uri: 'poseform://docs/guide', title: 'Гайд Poseform MCP', description: 'Как правильно работать с MCP: цикл позы, фото, Blender и мод' },
@@ -84,7 +84,7 @@ export function registerInspect(server: McpServer, studio: Studio) {
     inputSchema: { path: z.string().optional(), overwrite: z.boolean().default(false) },
     annotations: { destructiveHint: false, openWorldHint: false },
   }, ({ path, overwrite }) => app.run(async page => {
-    const file = path && await checkTarget(path, '.json', overwrite)
+    const file = path && await studio.target(path, '.json', overwrite)
     if (file) await write(file, await page.evaluate(() => window.__poseform.exportJson()))
     return text(`Изменено: ${json(changed(await getControls(page)))}${file ? `\nСохранено: ${file}` : ''}`)
   }))

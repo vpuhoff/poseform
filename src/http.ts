@@ -1,11 +1,12 @@
 // Streamable HTTP for a long-lived Poseform process. A -p agent connects and
 // disconnects; the studio and the pose stay until this process itself stops.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
+import { FILES_PATH, serveFile, type FileServer } from './files.ts'
 
 export const HTTP_PATH = '/mcp'
 export const DEFAULT_HTTP_HOST = '127.0.0.1'
@@ -31,10 +32,11 @@ async function readBody(req: IncomingMessage) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
+const digest = (s: string) => createHash('sha256').update(s).digest()
+
 function authorized(req: IncomingMessage, token?: string) {
   if (!token) return true
-  const header = req.headers.authorization
-  return header === `Bearer ${token}`
+  return timingSafeEqual(digest(req.headers.authorization ?? ''), digest(`Bearer ${token}`))
 }
 
 export async function listenHttp(o: {
@@ -45,11 +47,30 @@ export async function listenHttp(o: {
   createServer: (studio: string) => McpServer
   /** Checks the name and brings it to one form; throws if it is no name. */
   studioName: (raw: string) => string
+  files: Omit<FileServer, 'studioName'>
+  /** false: no stream for messages of the server. It has none of its own, and an open connection keeps a sleeping host awake. */
+  stream?: boolean
 }) {
   const sessions = new Map<string, Session>()
 
   const drop = (sessionId: string | undefined) => {
     if (sessionId) sessions.delete(sessionId)
+  }
+
+  /**
+   * A session from before a restart. Many clients do not start a new one by themselves, and a server that
+   * falls asleep restarts often. All that matters is in the studio, so the request is served on its own.
+   */
+  const revived = async (req: IncomingMessage, res: ServerResponse, studio: string) => {
+    if (req.method !== 'POST') {
+      res.writeHead(req.method === 'DELETE' ? 200 : 405).end()
+      return
+    }
+    const body = await readBody(req), server = o.createServer(studio)
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
+    res.once('close', () => { void server.close().catch(() => {}) })
+    await server.connect(transport)
+    await transport.handleRequest(req, res, body)
   }
 
   const handleMcp = async (req: IncomingMessage, res: ServerResponse, raw: string) => {
@@ -65,9 +86,17 @@ export async function listenHttp(o: {
     try {
       const sessionId = typeof req.headers['mcp-session-id'] === 'string' ? req.headers['mcp-session-id'] : undefined
       const session = sessionId ? sessions.get(sessionId) : undefined
-      if (session?.studio === studio) {
+      if (session?.studio === studio && !(req.method === 'GET' && o.stream === false)) {
         const body = req.method === 'POST' ? await readBody(req) : undefined
         await session.transport.handleRequest(req, res, body)
+        return
+      }
+      if (req.method === 'GET' && o.stream === false) {
+        res.writeHead(405, { allow: 'POST, DELETE' }).end()
+        return
+      }
+      if (sessionId && !session) {
+        await revived(req, res, studio)
         return
       }
       if (sessionId) {
@@ -101,6 +130,14 @@ export async function listenHttp(o: {
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`)
     if (url.pathname === '/health') {
       json(res, 200, { ok: true, path: HTTP_PATH })
+      return
+    }
+    if (url.pathname.startsWith(FILES_PATH + '/')) {
+      serveFile(req, res, url, !!o.token && authorized(req, o.token), { ...o.files, studioName: o.studioName }).catch(e => {
+        console.error('poseform files:', e)
+        if (!res.headersSent) json(res, 500, { error: 'Файл не передан: ошибка сервера' })
+        else res.destroy()
+      })
       return
     }
     const [, path, raw = ''] = url.pathname.match(/^(\/[^/]+)(?:\/([^/]*))?$/) ?? []

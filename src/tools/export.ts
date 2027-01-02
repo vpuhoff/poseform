@@ -1,14 +1,14 @@
 // Tools that make pictures and files.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { mkdir, readFile, stat } from 'node:fs/promises'
-import { basename, dirname, extname, join, resolve as absolute } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { z } from 'zod'
 import { SEX } from '../controls.ts'
 import { writeBlend } from '../blender.ts'
 import { checkPackage } from '../package.ts'
 import { buildPosePlayer, buildSims4 } from '../sims4.ts'
 import type { Page } from 'playwright'
-import { getControls, checkTarget, write, viewSchema, toView, checkRegion, type Status, type Studio, MALE_DAE } from './shared.ts'
+import { getControls, write, viewSchema, toView, checkRegion, type Status, type Studio, MALE_DAE } from './shared.ts'
 
 const focusSchema = z.object({
   region: z.string().describe('id части тела из list_controls, например palm, head, foot'),
@@ -19,7 +19,7 @@ const NAME_RE = /^[A-Za-z0-9_]+$/
 
 async function currentRig(page: Page, studio: Studio, rig?: string) {
   if (rig) {
-    const file = absolute(rig)
+    const file = studio.path(rig)
     if (!await stat(file).catch(() => null)) throw new Error(`Нет рига: ${file}`)
     const ext = extname(file).toLowerCase()
     if (ext !== '.dae' && ext !== '.blend') throw new Error('rig: нужен .dae или .blend')
@@ -38,7 +38,7 @@ const PLAYER_NAME = /^[A-Za-z0-9_:]+$/
 
 async function posePlayerIcon(page: Page, icon?: string) {
   if (icon) {
-    const file = absolute(icon)
+    const file = icon
     if (extname(file).toLowerCase() !== '.png') throw new Error('Иконка должна быть PNG 64×64')
     if (!await stat(file).catch(() => null)) throw new Error(`Нет файла: ${file}`)
     const data = await readFile(file)
@@ -75,7 +75,7 @@ export function registerExport(server: McpServer, studio: Studio) {
     annotations: { destructiveHint: false, openWorldHint: false },
   }, ({ views, focus, save_path, overwrite, width, height, cas, ...o }) => app.run(async page => {
     if (focus) await checkRegion(page, focus.region)
-    const file = save_path && await checkTarget(save_path, '.jpg', overwrite)
+    const file = save_path && await studio.target(save_path, '.jpg', overwrite)
     const single = views.length === 1
     const shot: { data: string; width: number; height: number } = await page.evaluate(a => window.__poseform.capture(a), {
       ...o, focus, cas, views: views.map(toView), columns: 4, labels: true, background: '#24262b', mime: 'image/jpeg',
@@ -106,7 +106,7 @@ export function registerExport(server: McpServer, studio: Studio) {
         return { view: toView(v), path: path.replace(/\{(yaw|pitch|view|n)\}/g, (_, k) => String(marks[k])) }
       })
       if (new Set(shots.map(s => s.path)).size < shots.length) throw new Error('Несколько ракурсов попадают в один файл: добавьте в path метку {n}, {view} или {yaw}')
-      const targets = await Promise.all(shots.map(s => checkTarget(s.path, '.png', overwrite))) // all before the first write
+      const targets = await Promise.all(shots.map(s => studio.target(s.path, '.png', overwrite))) // all before the first write
       const saved: string[] = []
       for (const [i, s] of shots.entries()) {
         const { data } = await page.evaluate(a => window.__poseform.capture(a), { views: [s.view], columns: 1, width, height, zoom: 1, grid: false, labels: false,
@@ -118,7 +118,7 @@ export function registerExport(server: McpServer, studio: Studio) {
       return text(saved.length > 1 ? `Сохранено файлов: ${saved.length}\n${saved.join('\n')}` : `Сохранено: ${saved[0]}`)
     }
     if (views) throw new Error('views подходит только для png')
-    const file = await checkTarget(path, `.${format}`, overwrite)
+    const file = await studio.target(path, `.${format}`, overwrite)
     let data: string | Buffer
     if (format === 'json') data = await page.evaluate(() => window.__poseform.exportJson()) as string
     else data = Buffer.from(await page.evaluate(() => window.__poseform.exportGlb()), 'base64')
@@ -143,8 +143,8 @@ export function registerExport(server: McpServer, studio: Studio) {
     const name = basename(path, extname(path)), base = join(dirname(path), name)
     if (kind === 'clip' && !/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`Имя файла станет именем клипа, в нём допустимы только латиница, цифры и _: ${name}`)
     const targets: Record<string, string> = {}
-    for (const e of kind === 'package' ? ['.package'] : ['.clip', '.clipheader']) targets[e] = await checkTarget(e === ext ? path : base + e, e, overwrite)
-    const source = template && absolute(template)
+    for (const e of kind === 'package' ? ['.package'] : ['.clip', '.clipheader']) targets[e] = await studio.target(e === ext ? path : base + e, e, overwrite)
+    const source = template && studio.path(template)
     if (source && !await stat(source).catch(() => null)) throw new Error(`Нет шаблона: ${source}`)
     const reflected = mirror ?? kind === 'package', pose = await page.evaluate(() => window.__poseform.exportJson()) as string
     const { files, report } = await buildSims4(pose, { kind, name, template: source || undefined, sex, mirror: reflected })
@@ -178,15 +178,15 @@ export function registerExport(server: McpServer, studio: Studio) {
     },
     annotations: { destructiveHint: true, openWorldHint: false },
   }, ({ path, pack_name, pose_name, display, description, pose_display, pose_description, author, icon, sample, template, overwrite }) => app.run(async page => {
-    const file = await checkTarget(path, '.package', overwrite)
+    const file = await studio.target(path, '.package', overwrite)
     if (!PLAYER_NAME.test(pack_name) || !PLAYER_NAME.test(pose_name)) throw new Error('Имя набора и клипа: латиница, цифры, _ и :')
     if (/^a_cas_/i.test(pose_name)) throw new Error('Имя клипа набора не должно быть клипом черты CAS')
-    const source = template && absolute(template)
+    const source = template && studio.path(template)
     if (source && !await stat(source).catch(() => null)) throw new Error(`Нет шаблона: ${source}`)
-    const samplePath = sample && absolute(sample)
+    const samplePath = sample && studio.path(sample)
     if (samplePath && !await stat(samplePath).catch(() => null)) throw new Error(`Нет образца: ${samplePath}`)
     const pose = await page.evaluate(() => window.__poseform.exportJson()) as string
-    const built = await buildPosePlayer(pose, await posePlayerIcon(page, icon), {
+    const built = await buildPosePlayer(pose, await posePlayerIcon(page, icon && studio.path(icon)), {
       pack: pack_name, pose: pose_name, display, description, poseDisplay: pose_display, poseDescription: pose_description,
       author, template: source || undefined, sample: samplePath || undefined,
     })
@@ -211,7 +211,7 @@ export function registerExport(server: McpServer, studio: Studio) {
     },
     annotations: { destructiveHint: true, openWorldHint: false },
   }, ({ path, rig, name, overwrite }) => app.run(async page => {
-    const file = await checkTarget(path, '.blend', overwrite)
+    const file = await studio.target(path, '.blend', overwrite)
     const action = name ?? basename(file, extname(file))
     if (!NAME_RE.test(action)) throw new Error(`Имя Action станет именем клипа, в нём допустимы только латиница, цифры и _: ${action}`)
     const source = await currentRig(page, studio, rig)
@@ -234,10 +234,10 @@ export function registerExport(server: McpServer, studio: Studio) {
     annotations: { destructiveHint: true, openWorldHint: false },
   }, ({ path, name, template, overwrite }) => app.run(async page => {
     if (!NAME_RE.test(name)) throw new Error(`Имя клипа: только латиница, цифры и _: ${name}`)
-    const folder = absolute(path)
+    const folder = studio.path(path, true)
     const existing = await stat(folder).catch(() => null)
     if (existing && !existing.isDirectory()) throw new Error(`Нужна папка, а не файл: ${folder}`)
-    const source = template && absolute(template)
+    const source = template && studio.path(template)
     if (source && !await stat(source).catch(() => null)) throw new Error(`Нет шаблона: ${source}`)
     const files = {
       pose: join(folder, 'pose.json'),

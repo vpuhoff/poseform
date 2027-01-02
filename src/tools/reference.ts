@@ -1,11 +1,11 @@
 // Tools that work with photos: recognition, comparing and fitting.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { readFile } from 'node:fs/promises'
-import { basename, extname, resolve as absolute } from 'node:path'
+import { basename, extname } from 'node:path'
 import { z } from 'zod'
 import { MIME } from '../model-files.ts'
 import { describeEvaluation, describeFaceRefined, describeMatch, describeRefined, photoPoints, weakJoints, type Evaluation, type FaceRefined, type RawPhoto, type Refined, type ViewMatch } from '../report.ts'
-import { checkTarget, write, type Studio } from './shared.ts'
+import { write, type Studio } from './shared.ts'
 
 type Photo = RawPhoto & { message: string }
 
@@ -23,7 +23,7 @@ async function readPhotos(path: string | string[], yaws?: number[]) {
   const paths = [path].flat()
   if (yaws && yaws.length !== paths.length) throw new Error(`Углов ${yaws.length}, а фото ${paths.length}: нужен один угол на фото`)
   return Promise.all(paths.map(async p => {
-    const file = absolute(p), mime = MIME[extname(file).toLowerCase()]
+    const file = p, mime = MIME[extname(file).toLowerCase()]
     if (!mime) throw new Error(`${basename(file)}: нужен JPG, PNG, WebP или AVIF`)
     return { data: (await readFile(file)).toString('base64'), mime, name: basename(file) }
   }))
@@ -34,6 +34,7 @@ const yawList = z.array(z.number().min(-360).max(360))
 
 export function registerReference(server: McpServer, studio: Studio) {
   const { app, sources, text } = studio
+  const given = (path: string | string[]) => [path].flat().map(p => studio.path(p))
   server.registerTool('load_reference', {
     title: 'Поза с фото',
     description: 'Распознаёт позу, кисти и мимику человека на фото и переносит на модель. Несколько фото одной и той же позы с разных сторон объединяются: так точнее глубина и видны закрытые части тела. Модель повёрнута так, как на первом фото, и стоит вертикально. Ракурс и наклон камеры подходят для yaw и pitch в render. Сверьте ракурсы в ответе с настоящими: малое расхождение не доказывает, что позы одинаковы. После переноса мимика по умолчанию подгоняется по точкам лица: так улыбка и брови не теряются, когда оценки MediaPipe слабее картинки. Фото остаются на компьютере, но модели MediaPipe скачиваются из интернета. Ручные правки сохраняются поверх новой позы. После переноса вызовите check_pose и исправьте сломанное.',
@@ -47,11 +48,11 @@ export function registerReference(server: McpServer, studio: Studio) {
     },
     annotations: { destructiveHint: false, openWorldHint: true },
   }, ({ path, yaws, transfer, fit_face, save_points, overwrite }) => app.run(async page => {
-    const files = await readPhotos(path, yaws), target = save_points && await checkTarget(save_points, '.json', overwrite)
+    const files = await readPhotos(given(path), yaws), target = save_points && await studio.target(save_points, '.json', overwrite)
     const { photos, transferred, joints }: { photos: Photo[]; transferred: boolean; joints?: number[][] } = await page.evaluate(([f, t, y]) => window.__poseform.reference(f, t, y ?? undefined), [files, transfer, yaws ?? null] as const)
     const report = photos.length === 1 && !yaws ? photos[0].message + (photos[0].recognised ? weakJoints(photos[0]) : '') : photos.map(describePhoto).join('\n')
     if (!photos.some(p => p.recognised)) throw new Error(`Поза не перенесена. ${report}`)
-    sources.photoFiles = [path].flat().map(p => absolute(p))
+    sources.photoFiles = given(path)
     if (target) await write(target, JSON.stringify(photoPoints(photos, joints), null, 1))
     let face = ''
     if (transferred && fit_face && photos.some(p => p.expression)) {
@@ -72,9 +73,9 @@ export function registerReference(server: McpServer, studio: Studio) {
     annotations: { destructiveHint: false, openWorldHint: true },
   }, ({ path, yaws, save_path, overwrite }) => app.run(async page => {
     if (yaws && !path) throw new Error('yaws передаются вместе с path')
-    const target = save_path && await checkTarget(save_path, '.json', overwrite)
+    const target = save_path && await studio.target(save_path, '.json', overwrite)
     if (path) {
-      const r: { photos: Photo[] } = await page.evaluate(([f, y]) => window.__poseform.reference(f, false, y ?? undefined), [await readPhotos(path, yaws), yaws ?? null] as const)
+      const r: { photos: Photo[] } = await page.evaluate(([f, y]) => window.__poseform.reference(f, false, y ?? undefined), [await readPhotos(given(path), yaws), yaws ?? null] as const)
       if (!r.photos.some(p => p.recognised)) throw new Error('На этих фото человек не найден')
     }
     const result: Evaluation = await page.evaluate(() => window.__poseform.evaluate())
@@ -92,7 +93,7 @@ export function registerReference(server: McpServer, studio: Studio) {
     },
     annotations: { destructiveHint: false, openWorldHint: true },
   }, ({ save_path, overwrite, ...o }) => app.run(async page => {
-    const file = save_path && await checkTarget(save_path, '.jpg', overwrite)
+    const file = save_path && await studio.target(save_path, '.jpg', overwrite)
     const shot: { data: string; width: number; height: number; result: Evaluation } = await page.evaluate(a => window.__poseform.picture(a), o)
     if (file) await write(file, Buffer.from(shot.data, 'base64'))
     const result = text(`${shot.width}×${shot.height}. ${describeEvaluation(shot.result, true)}${file ? `\nСохранено: ${file}` : ''}`)
@@ -111,9 +112,9 @@ export function registerReference(server: McpServer, studio: Studio) {
     annotations: { destructiveHint: false, openWorldHint: true },
   }, ({ path, yaws, save_path, overwrite }) => app.run(async page => {
     if (yaws && !path) throw new Error('yaws передаются вместе с path')
-    const file = save_path && await checkTarget(save_path, '.jpg', overwrite)
+    const file = save_path && await studio.target(save_path, '.jpg', overwrite)
     if (path) {
-      const r: { photos: Photo[] } = await page.evaluate(([f, y]) => window.__poseform.reference(f, false, y ?? undefined), [await readPhotos(path, yaws), yaws ?? null] as const)
+      const r: { photos: Photo[] } = await page.evaluate(([f, y]) => window.__poseform.reference(f, false, y ?? undefined), [await readPhotos(given(path), yaws), yaws ?? null] as const)
       if (!r.photos.some(p => p.recognised)) throw new Error('На этих фото человек не найден')
     }
     const shot: { data: string; width: number; height: number; result: ViewMatch } = await page.evaluate(() => window.__poseform.matchPicture())
@@ -131,7 +132,7 @@ export function registerReference(server: McpServer, studio: Studio) {
     },
     annotations: { destructiveHint: false, openWorldHint: true },
   }, ({ path }) => app.run(async page => {
-    const file = path ? (await readPhotos(path))[0] : null
+    const file = path ? (await readPhotos(given(path)))[0] : null
     const result: FaceRefined = await page.evaluate(f => window.__poseform.refineFace(f ?? undefined), file)
     return text(describeFaceRefined(result))
   }))
