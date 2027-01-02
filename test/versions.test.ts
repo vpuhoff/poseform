@@ -85,7 +85,9 @@ test('a restarted server opens with the last pose, model and versions', async ()
 
   s = await connect({ data })
   try {
-    assert.match(await text(s, 'status'), /с последней позой: автоснимок \d{8}-/)
+    const closed = await text(s, 'status')
+    assert.match(closed, /с последней позой: автоснимок \d{8}-/)
+    assert.match(closed, /Модель: custom \(/); assert.ok(closed.includes(`Модель DAE: ${dae}`), closed); assert.doesNotMatch(closed, /мужская/)
     const first = await text(s, 'get_state')
     assert.match(first, /только что открыта: восстановлена последняя поза/)
     assert.deepEqual(JSON.parse(first.split('Изменено: ')[1]), { sex: 'custom', face: 70, arm_L_lift: 10, knee_R_bend: 50 })

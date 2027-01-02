@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { changed, SEX } from '../controls.ts'
 import { describeClashes, describeContact, describeEffects, describePose, describePoseCheck, describeQuality, ENDS, type Clash, type Effect, type GroundContact, type PoseCheck, type PoseParts, type Skeleton } from '../report.ts'
 import { when, getControls, json, write, type Status, type Studio, baseOf, MALE_DAE } from './shared.ts'
+import type { Sources } from '../versions.ts'
 
 const DOCS = {
   guide: { file: 'GUIDE.md', uri: 'poseform://docs/guide', title: 'Гайд Poseform MCP', description: 'Как правильно работать с MCP: цикл позы, фото, Blender и мод' },
@@ -19,8 +20,10 @@ const DOC_TOPICS = Object.keys(DOCS) as [DocTopic, ...DocTopic[]]
 const docPath = (topic: DocTopic) => fileURLToPath(new URL(`../../${DOCS[topic].file}`, import.meta.url))
 const readDoc = (topic: DocTopic) => readFile(docPath(topic), 'utf8')
 
-function pathLines(studio: Studio, sex?: string) {
-  const { sources } = studio, dae = studio.currentDae(sex)
+const modelLine = (sex: string, model?: string | null) => `Модель: ${sex}${model ? ` (${model})` : ' (встроенная)'}.`
+
+function pathLines(sources: Sources, sex?: string) {
+  const dae = sex === 'male' ? MALE_DAE : sources.customDae
   return [
     dae && `Модель DAE: ${dae}`,
     !sex && `Модель DAE (мужская): ${MALE_DAE}`,
@@ -50,15 +53,17 @@ export function registerInspect(server: McpServer, studio: Studio) {
     description: 'Какая модель на экране, откуда взята базовая поза (пример, фото, файл), сколько ручных правок и шагов в истории. Печатает пути DAE, фото и последнего .blend, если они известны. Не открывает студию, если она закрыта. Вызывайте в начале новой задачи.',
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async () => {
-    const extra = pathLines(studio), name = studio.name ? [`Студия: ${studio.name}.`] : []
+    const name = studio.name ? [`Студия: ${studio.name}.`] : []
     // Closed for idling is as good as open: it comes back with everything it had.
     if (!app.opened && !app.resting) {
-      const last = await studio.lastPose()
+      // The paths are still in the snapshot: the studio itself learns them only when it opens.
+      const last = await studio.lastPose(), saved = last?.saved, sex = saved && SEX[saved.state.sex as number]
+      const extra = [...sex ? [modelLine(sex, saved.model)] : [], ...pathLines(saved?.sources ?? studio.sources, sex)]
       return text([...name, `Студия ещё не открыта. Она откроется при первом вызове другого инструмента, ${last ? `с последней позой: автоснимок ${last.id} (${when(last.saved.at)})` : 'с позой из примера'}.`, ...extra].join('\n'))
     }
     return app.run(async page => {
       const s: Status = await page.evaluate(() => window.__poseform.status())
-      return text([...name, `Модель: ${SEX[s.sex]}${s.model ? ` (${s.model})` : ' (встроенная)'}.`, baseOf(s), `Ручных правок: ${s.edits}.`, `История: отменить можно ${s.undo}, повторить ${s.redo}.`, ...pathLines(studio, SEX[s.sex])].join('\n'))
+      return text([...name, modelLine(SEX[s.sex], s.model), baseOf(s), `Ручных правок: ${s.edits}.`, `История: отменить можно ${s.undo}, повторить ${s.redo}.`, ...pathLines(studio.sources, SEX[s.sex])].join('\n'))
     })
   })
 
